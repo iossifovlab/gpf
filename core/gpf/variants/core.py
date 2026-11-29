@@ -113,34 +113,43 @@ class Allele:
 
         if allele_type is not None:
             self._allele_type = allele_type
+        elif not alt and (ref or not pos_end):
+            self._allele_type = Allele.Type.position
+            self._pos_end = pos
         else:
-            if (not self._pos_end and not self._ref and not self._alt) or \
-                    (self._ref and not self._alt):
-                self._allele_type = Allele.Type.position
-                self._pos_end = self._pos
-            elif self._ref and self._alt:
-                pos, ref, alt = trim_parsimonious(pos, self._ref, self._alt)
-
-                if len(ref) == 1 and len(alt) == 1:
-
-                    self._allele_type = Allele.Type.substitution
-
-                elif len(ref) == 1 and len(alt) > 1 and ref[0] == alt[0]:
-                    self._allele_type = Allele.Type.small_insertion
-
-                elif len(ref) > 1 and len(alt) == 1 and ref[0] == alt[0]:
-                    self._allele_type = Allele.Type.small_deletion
-
-                else:
-                    self._allele_type = Allele.Type.complex
-                if not self._pos_end:
-                    self._pos_end = self._pos + len(self._ref) - 1
+            self._infer_allele_type(pos, pos_end, ref, alt)
 
         if self._allele_type is None or \
                 not isinstance(self._allele_type, Allele.Type):
             raise ValueError(
                 f"Can not determine the type of variant: "
                 f"{self._chrom}:{self._pos} {self._ref}->{self._alt}")
+
+    def _infer_allele_type(
+            self, pos: int, pos_end: int | None,
+            ref: str | None, alt: str | None) -> None:
+        """Set the allele type and the end position from ref and alt.
+
+        `__init__` handles the position arm. When `ref` or `alt` is
+        empty here, `_allele_type` stays unset.
+        """
+        if ref and alt:
+            _, trimmed_ref, trimmed_alt = trim_parsimonious(pos, ref, alt)
+            self._allele_type = self._classify_trimmed(
+                trimmed_ref, trimmed_alt)
+            if not pos_end:
+                self._pos_end = pos + len(ref) - 1
+
+    @staticmethod
+    def _classify_trimmed(ref: str, alt: str) -> Allele.Type:
+        """Classify a parsimoniously trimmed ref and alt pair."""
+        if len(ref) == 1 and len(alt) == 1:
+            return Allele.Type.substitution
+        if len(ref) == 1 and len(alt) > 1 and ref[0] == alt[0]:
+            return Allele.Type.small_insertion
+        if len(ref) > 1 and len(alt) == 1 and ref[0] == alt[0]:
+            return Allele.Type.small_deletion
+        return Allele.Type.complex
 
     def get_annotatable(self) -> Annotatable:
         """Return an annotatable version of the allele."""
