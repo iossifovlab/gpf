@@ -16,6 +16,32 @@ from gpf.variants.family_variant import FamilyVariant
 logger = logging.getLogger(__name__)
 
 
+def adapt_study_variants(
+    study_name: str,
+    study_phenotype: str,
+    summary_variant_ids: list[str] | None,
+    v: FamilyVariant | None,
+) -> FamilyVariant | None:
+    """Filter a family variant and set its study attributes."""
+    if v is None:
+        return None
+    if summary_variant_ids is not None:
+        svids = [
+            f"{aa.cshl_location}:{aa.cshl_variant}"
+            for aa in v.alt_alleles
+        ]
+        if not any(svid in summary_variant_ids for svid in svids):
+            return None
+    for allele in v.alleles:
+        if allele.get_attribute("study_name") is None:
+            allele.update_attributes(
+                {"study_name": study_name})
+        if allele.get_attribute("study_phenotype") is None:
+            allele.update_attributes(
+                {"study_phenotype": study_phenotype})
+    return v
+
+
 class GenotypeStorage(abc.ABC):
     """Base class for genotype storages."""
 
@@ -147,30 +173,6 @@ class GenotypeStorage(abc.ABC):
 
         if effect_types:
             effect_types = expand_effect_types(effect_types)
-
-        def adapt_study_variants(
-            study_name: str,
-            study_phenotype: str,
-            summary_variant_ids: list[str] | None,
-            v: FamilyVariant | None,
-        ) -> FamilyVariant | None:
-            if v is None:
-                return None
-            if summary_variant_ids is not None:
-                svids = [
-                    f"{aa.cshl_location}:{aa.cshl_variant}"
-                    for aa in v.alt_alleles
-                ]
-                if not any(svid in summary_variant_ids for svid in svids):
-                    return None
-            for allele in v.alleles:
-                if allele.get_attribute("study_name") is None:
-                    allele.update_attributes(
-                        {"study_name": study_name})
-                if allele.get_attribute("study_phenotype") is None:
-                    allele.update_attributes(
-                        {"study_phenotype": study_phenotype})
-            return v
 
         if study_id not in self.loaded_variants:
             return None
