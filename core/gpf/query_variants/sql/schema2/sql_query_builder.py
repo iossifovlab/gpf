@@ -257,47 +257,78 @@ class QueryBuilderBase:
         frequency_filter: RealAttrFilterType | None = None,
     ) -> list[str]:
         """Calculate applicable frequency bins for a query."""
-        if self.partition_descriptor is None:
+        partition_descriptor = self._frequency_bins_descriptor()
+        if partition_descriptor is None:
             return []
-        if "frequency_bin" not in self.schema.column_names("summary_table"):
-            return []
-        assert "frequency_bin" in self.schema.column_names("summary_table")
-        assert "frequency_bin" in self.schema.column_names("family_table")
 
-        if roles and self.check_roles_denovo_only(roles):
-            return ["0"]
-        if inheritance and self.check_inheritance_denovo_only(inheritance):
+        if self._is_denovo_only(roles, inheritance):
             return ["0"]
 
         if not ultra_rare and frequency_filter is None:
             return []
 
-        frequency_bins: set[int] = set()
-        if ultra_rare is not None and ultra_rare:
+        frequency_bins = self._frequency_filter_bins(
+            frequency_filter, partition_descriptor.rare_boundary)
+        if frequency_bins is None:
+            return []
+        if ultra_rare:
             frequency_bins.add(1)
 
-        if frequency_filter is not None:
-            for freq, (_, right) in frequency_filter:
-                if freq != "af_allele_freq":
-                    continue
-                if right is None:
-                    return []
-                assert right is not None
-                if right <= self.partition_descriptor.rare_boundary:
-                    frequency_bins.add(2)
-                elif right > self.partition_descriptor.rare_boundary:
-                    return []
+        return self._frequency_bins_range(frequency_bins)
 
-        if len(frequency_bins) == 0:
+    def _frequency_bins_descriptor(self) -> PartitionDescriptor | None:
+        """Return the partition descriptor if the schema has frequency bins."""
+        if self.partition_descriptor is None:
+            return None
+        if "frequency_bin" not in self.schema.column_names("summary_table"):
+            return None
+        assert "frequency_bin" in self.schema.column_names("family_table")
+        return self.partition_descriptor
+
+    def _is_denovo_only(
+        self,
+        roles: str | None,
+        inheritance: Sequence[str] | None,
+    ) -> bool:
+        """Check if the roles or the inheritance query is de novo only."""
+        if roles and self.check_roles_denovo_only(roles):
+            return True
+        if not inheritance:
+            return False
+        return self.check_inheritance_denovo_only(inheritance)
+
+    @staticmethod
+    def _frequency_filter_bins(
+        frequency_filter: RealAttrFilterType | None,
+        rare_boundary: float,
+    ) -> set[int] | None:
+        """Return the frequency bins of a frequency filter.
+
+        Return None when the filter needs all frequency bins.
+        """
+        frequency_bins: set[int] = set()
+        if frequency_filter is None:
+            return frequency_bins
+        for freq, (_, right) in frequency_filter:
+            if freq != "af_allele_freq":
+                continue
+            if right is None:
+                return None
+            if right <= rare_boundary:
+                frequency_bins.add(2)
+            elif right > rare_boundary:
+                return None
+        return frequency_bins
+
+    @staticmethod
+    def _frequency_bins_range(frequency_bins: set[int]) -> list[str]:
+        """Return the frequency bins from 0 up to the largest bin."""
+        if not frequency_bins:
             return []
         frequency_bins.add(0)  # always search de Novo variants
-        result: list[str] = []
-        if frequency_bins and len(frequency_bins) < 4:
-            result = [
-                str(fb) for fb in range(max(frequency_bins) + 1)
-            ]
-
-        return result
+        if len(frequency_bins) >= 4:
+            return []
+        return [str(fb) for fb in range(max(frequency_bins) + 1)]
 
     def calc_family_bins(
         self,
