@@ -143,18 +143,15 @@ def _validate_gene_sets_ids(
     return gene_sets_ids
 
 
-def parse_denovo_gene_sets_config(
-    config: dict[str, Any], *,
-    study_person_set_collections: dict[str, Any] | None = None,
-    has_denovo: bool = False,
-) -> DenovoGeneSetsConfig | None:
-    """Parse de novo gene sets configuration."""
-    enabled = config.get("enabled")
-    if enabled is None and has_denovo:
-        enabled = True
-    if not enabled:
-        return None
+def _select_person_set_collections(
+    config: dict[str, Any],
+    study_person_set_collections: dict[str, Any] | None,
+) -> Any:
+    """Return the selected person set collections of the config.
 
+    An empty or missing value falls back to the person set collections
+    section of the study.
+    """
     selected_person_set_collections = config.get(
         "selected_person_set_collections", [])
     if not selected_person_set_collections:
@@ -165,6 +162,16 @@ def parse_denovo_gene_sets_config(
                 "selected_person_set_collections", [])
     if not selected_person_set_collections:
         raise ValueError("No person set collections selected")
+    return selected_person_set_collections
+
+
+def _select_standard_criterias(
+    config: dict[str, Any],
+) -> tuple[Any, Any]:
+    """Check the selected standard criterias against their definitions.
+
+    Return the selected values and the standard criterias.
+    """
     selected_starndard_criterias_values = config.get(
         "selected_starndard_criterias_values", ["effect_types", "sexes"])
     if not selected_starndard_criterias_values:
@@ -179,28 +186,67 @@ def parse_denovo_gene_sets_config(
         if criteria_name not in standard_criterias:
             raise ValueError(
                 f"Standard criteria {criteria_name} not defined")
-    effect_types = {}
-    if "effect_types" in selected_starndard_criterias_values:
-        criteria_segments = standard_criterias["effect_types"]["segments"]
-        effect_types = {
-            name: EffectsCriteria(name=name, effects=[effect])
-            for name, effect in criteria_segments.items()
-        }
-    sexes = {}
-    if "sexes" in selected_starndard_criterias_values:
-        criteria_segments = standard_criterias["sexes"]["segments"]
-        sexes = {
-            name: SexesCriteria(name=name, sexes=[Sex.from_name(sex)])
-            for name, sex in criteria_segments.items()
-        }
-    recurrency = {}
+    return selected_starndard_criterias_values, standard_criterias
+
+
+def _parse_effect_types_criteria(
+    selected_values: Any,
+    standard_criterias: Any,
+) -> dict[str, EffectsCriteria]:
+    if "effect_types" not in selected_values:
+        return {}
+    criteria_segments = standard_criterias["effect_types"]["segments"]
+    return {
+        name: EffectsCriteria(name=name, effects=[effect])
+        for name, effect in criteria_segments.items()
+    }
+
+
+def _parse_sexes_criteria(
+    selected_values: Any,
+    standard_criterias: Any,
+) -> dict[str, SexesCriteria]:
+    if "sexes" not in selected_values:
+        return {}
+    criteria_segments = standard_criterias["sexes"]["segments"]
+    return {
+        name: SexesCriteria(name=name, sexes=[Sex.from_name(sex)])
+        for name, sex in criteria_segments.items()
+    }
+
+
+def _parse_recurrency(
+    config: dict[str, Any],
+) -> dict[str, RecurrencyCriteria]:
     recurrency_criteria = config.get("recurrency_criteria", {})
-    if recurrency_criteria:
-        criteria_segments = recurrency_criteria["segments"]
-        recurrency = {
-            name: parse_recurrency_criteria(name, criteria)
-            for name, criteria in criteria_segments.items()
-        }
+    if not recurrency_criteria:
+        return {}
+    criteria_segments = recurrency_criteria["segments"]
+    return {
+        name: parse_recurrency_criteria(name, criteria)
+        for name, criteria in criteria_segments.items()
+    }
+
+
+def parse_denovo_gene_sets_config(
+    config: dict[str, Any], *,
+    study_person_set_collections: dict[str, Any] | None = None,
+    has_denovo: bool = False,
+) -> DenovoGeneSetsConfig | None:
+    """Parse de novo gene sets configuration."""
+    enabled = config.get("enabled")
+    if enabled is None and has_denovo:
+        enabled = True
+    if not enabled:
+        return None
+
+    selected_person_set_collections = _select_person_set_collections(
+        config, study_person_set_collections)
+    selected_values, standard_criterias = _select_standard_criterias(config)
+    effect_types = _parse_effect_types_criteria(
+        selected_values, standard_criterias)
+    sexes = _parse_sexes_criteria(selected_values, standard_criterias)
+    recurrency = _parse_recurrency(config)
 
     gene_sets_ids = _validate_gene_sets_ids(
         config.get("gene_sets_names", []),

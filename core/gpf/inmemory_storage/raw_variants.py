@@ -43,24 +43,7 @@ class RawVariantsQueryRunner(QueryRunner):
             if self.is_closed():
                 return
 
-            while True:
-                row = next(self.variants_iterator)
-                if row is None:
-                    break
-                val = self.deserializer(row)
-                if val is None:
-                    continue
-
-                while True:
-                    try:
-                        self.put_value_in_result_queue(val)
-                        break
-                    except queue.Full:
-                        if self.is_closed():
-                            break
-
-                if self.is_closed():
-                    break
+            self._put_rows_in_result_queue()
 
         except StopIteration:
             logger.debug("variants iterator done")
@@ -75,6 +58,32 @@ class RawVariantsQueryRunner(QueryRunner):
         with self._status_lock:
             self._done = True
         logger.debug("raw variants query runner done")
+
+    def _put_rows_in_result_queue(self) -> None:
+        """Put the deserialized rows of the iterator in the result queue.
+
+        The method raises the StopIteration of the iterator to `run`. It is
+        a plain method and not a generator, because a generator turns
+        StopIteration into RuntimeError.
+        """
+        while True:
+            row = next(self.variants_iterator)
+            if row is None:
+                break
+            val = self.deserializer(row)
+            if val is None:
+                continue
+
+            while True:
+                try:
+                    self.put_value_in_result_queue(val)
+                    break
+                except queue.Full:
+                    if self.is_closed():
+                        break
+
+            if self.is_closed():
+                break
 
 
 class RawFamilyVariants(abc.ABC):
@@ -135,25 +144,29 @@ class RawFamilyVariants(abc.ABC):
         for reg in regions:
             if reg.chrom != v.chromosome:
                 continue
-            if reg.start is None and reg.stop is None:
+            if RawFamilyVariants._region_overlaps(reg, pos, end_pos):
                 return True
-            if reg.start is None:
-                assert reg.stop is not None
-                if pos <= reg.stop:
-                    return True
-            if reg.stop is None:
-                assert reg.start is not None
-                if end_pos >= reg.start:
-                    return True
-            if reg.start is not None and reg.stop is not None:
-                assert reg.start <= reg.stop
-                if (
-                    reg.start <= pos <= reg.stop
-                    or reg.start <= end_pos <= reg.stop
-                    or (reg.start >= pos and reg.stop <= end_pos)
-                ):
-                    return True
         return False
+
+    @staticmethod
+    def _region_overlaps(reg: Region, pos: int, end_pos: int) -> bool:
+        """Return True if the bounds of reg overlap [pos, end_pos].
+
+        The bounds are inclusive. A region with only a stop compares pos,
+        and a region with only a start compares end_pos.
+        """
+        start = reg.start
+        stop = reg.stop
+        if start is None:
+            return stop is None or pos <= stop
+        if stop is None:
+            return end_pos >= start
+        assert start <= stop
+        return (
+            start <= pos <= stop
+            or start <= end_pos <= stop
+            or (start >= pos and stop <= end_pos)
+        )
 
     @staticmethod
     def filter_real_attr(
@@ -512,13 +525,81 @@ class RawFamilyVariants(abc.ABC):
         return_unknown: bool | None = None,
     ) -> Callable[[FamilyVariant], FamilyVariant | None]:
         """Return a function that filters variants."""
-
-        if return_reference is None:
-            return_reference = False
-        if return_unknown is None:
-            return_unknown = False
+        # A return_reference or a return_unknown of None means False.
+        return_reference = bool(return_reference)
+        return_unknown = bool(return_unknown)
         seen = set()
 
+        (
+            inheritance_matchers, variant_type_matcher, roles_matcher,
+            sexes_matcher, statuses_matcher,
+        ) = cls._build_family_matchers(
+            inheritance, variant_type, roles, sexes, affected_statuses)
+
+        def filter_func(v: FamilyVariant) -> FamilyVariant | None:
+            try:
+                if v is None or v.fvuid in seen:
+                    return None
+                seen.add(v.fvuid)
+
+                if v.is_unknown() and not return_unknown:
+                    logger.error(
+                        "unknown variants selected but not requested %s", v)
+                    return None
+
+                if not cls.filter_family_variant(
+                    v, regions=regions, family_ids=family_ids,
+
+                ):
+                    logger.info(
+                        "family variants selected but not requested %s", v)
+                    return None
+
+                alleles_matched = cls._match_family_alleles(
+                    v,
+                    genes=genes,
+                    effect_types=effect_types,
+                    person_ids=person_ids,
+                    inheritance=inheritance_matchers,
+                    roles=roles_matcher,
+                    sexes=sexes_matcher,
+                    affected_statuses=statuses_matcher,
+                    variant_type=variant_type_matcher,
+                    real_attr_filter=real_attr_filter,
+                    ultra_rare=ultra_rare,
+                    frequency_filter=frequency_filter,
+                    return_reference=return_reference,
+                    return_unknown=return_unknown,
+                )
+                if alleles_matched:
+                    v.set_matched_alleles(alleles_matched)
+                    return v
+                logger.info("no matched alleles for family variant: %s", v)
+            except Exception as ex:
+                logger.warning(
+                    "unexpected error: %s; %s", ex, v, exc_info=True)
+                return None
+            return None
+
+        return filter_func
+
+    @staticmethod
+    def _build_family_matchers(
+        inheritance: list[str] | str | None,
+        variant_type: str | None,
+        roles: str | None,
+        sexes: str | None,
+        affected_statuses: str | None,
+    ) -> tuple[
+        list[Matcher] | None, Matcher | None, Matcher | None,
+        Matcher | None, Matcher | None,
+    ]:
+        """Return the matchers of the queries of a family variants filter.
+
+        The tuple holds the inheritance matchers and the matchers of the
+        variant type, the roles, the sexes and the affected statuses. Each
+        query of None gives a matcher of None.
+        """
         inheritance_matchers = None
         if inheritance is not None:
             if not isinstance(inheritance, list):
@@ -548,60 +629,57 @@ class RawFamilyVariants(abc.ABC):
         if affected_statuses is not None:
             statuses_matcher = transform_attribute_query_to_function(
                 Status, affected_statuses, complementary_type=Zygosity)
+        return (
+            inheritance_matchers, variant_type_matcher, roles_matcher,
+            sexes_matcher, statuses_matcher,
+        )
 
-        def filter_func(v: FamilyVariant) -> FamilyVariant | None:
-            try:
-                if v is None or v.fvuid in seen:
-                    return None
-                seen.add(v.fvuid)
+    @classmethod
+    def _match_family_alleles(
+        cls,
+        v: FamilyVariant, *,
+        genes: list[str] | None,
+        effect_types: list[str] | None,
+        person_ids: Sequence[str] | None,
+        inheritance: list[Matcher] | None,
+        roles: Matcher | None,
+        sexes: Matcher | None,
+        affected_statuses: Matcher | None,
+        variant_type: Matcher | None,
+        real_attr_filter: RealAttrFilterType | None,
+        ultra_rare: bool | None,
+        frequency_filter: RealAttrFilterType | None,
+        return_reference: bool,
+        return_unknown: bool,
+    ) -> list[int]:
+        """Return the indexes of the alleles of v that pass filter_allele.
 
-                if v.is_unknown() and not return_unknown:
-                    logger.error(
-                        "unknown variants selected but not requested %s", v)
-                    return None
-
-                if not cls.filter_family_variant(
-                    v, regions=regions, family_ids=family_ids,
-
-                ):
-                    logger.info(
-                        "family variants selected but not requested %s", v)
-                    return None
-
-                alleles = v.alleles
-                alleles_matched = []
-                for allele in alleles:
-                    if allele.allele_index == 0 and not return_reference:
-                        continue
-                    fa = cast(FamilyAllele, allele)
-                    if cls.filter_allele(
-                        fa,
-                        genes=genes,
-                        effect_types=effect_types,
-                        person_ids=person_ids,
-                        inheritance=inheritance_matchers,
-                        roles=roles_matcher,
-                        sexes=sexes_matcher,
-                        affected_statuses=statuses_matcher,
-                        variant_type=variant_type_matcher,
-                        real_attr_filter=real_attr_filter,
-                        ultra_rare=ultra_rare,
-                        frequency_filter=frequency_filter,
-                        return_reference=return_reference,
-                        return_unknown=return_unknown,
-                    ):
-                        alleles_matched.append(allele.allele_index)
-                if alleles_matched:
-                    v.set_matched_alleles(alleles_matched)
-                    return v
-                logger.info("no matched alleles for family variant: %s", v)
-            except Exception as ex:
-                logger.warning(
-                    "unexpected error: %s; %s", ex, v, exc_info=True)
-                return None
-            return None
-
-        return filter_func
+        The reference allele is skipped when return_reference is false.
+        """
+        # pylint: disable=too-many-arguments
+        alleles_matched = []
+        for allele in v.alleles:
+            if allele.allele_index == 0 and not return_reference:
+                continue
+            fa = cast(FamilyAllele, allele)
+            if cls.filter_allele(
+                fa,
+                genes=genes,
+                effect_types=effect_types,
+                person_ids=person_ids,
+                inheritance=inheritance,
+                roles=roles,
+                sexes=sexes,
+                affected_statuses=affected_statuses,
+                variant_type=variant_type,
+                real_attr_filter=real_attr_filter,
+                ultra_rare=ultra_rare,
+                frequency_filter=frequency_filter,
+                return_reference=return_reference,
+                return_unknown=return_unknown,
+            ):
+                alleles_matched.append(allele.allele_index)
+        return alleles_matched
 
     def build_family_variants_query_runner(
         self, *,

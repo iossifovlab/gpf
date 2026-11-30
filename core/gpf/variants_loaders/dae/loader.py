@@ -6,6 +6,7 @@ import os
 import warnings
 from collections.abc import Generator
 from contextlib import closing
+from dataclasses import dataclass
 from typing import Any, BinaryIO, cast
 
 import fsspec
@@ -60,6 +61,29 @@ class DenovoFamiliesGenotypes(FamiliesGenotypes):
         self,
     ) -> Generator[tuple[Family, np.ndarray, np.ndarray | None], None, None]:
         yield self.family, self.genotype, self.best_state
+
+
+@dataclass(frozen=True)
+class _DenovoColumns:
+    """The names of the columns of a de novo file."""
+
+    location: str | None
+    variant: str | None
+    chrom: str | None
+    pos: str | None
+    ref: str | None
+    alt: str | None
+    person_id: str | None
+    family_id: str | None
+    best_state: str | None
+    genotype: str | None
+
+    def names(self) -> list[str | None]:
+        return [
+            self.location, self.variant, self.chrom, self.pos,
+            self.ref, self.alt, self.person_id, self.family_id,
+            self.best_state, self.genotype,
+        ]
 
 
 class DenovoLoader(VariantsGenotypesLoader):
@@ -435,6 +459,244 @@ class DenovoLoader(VariantsGenotypesLoader):
 
         return argv.denovo_file, params
 
+    @staticmethod
+    def _column_pair_names(
+            single: str | None,
+            first: str | None,
+            second: str | None,
+            defaults: tuple[str, str],
+    ) -> tuple[str | None, str | None]:
+        """Return the names of a column pair, or the default pair."""
+        if single or (first and second):
+            return first, second
+        return defaults
+
+    @staticmethod
+    def _person_id_column_name(
+            person_id: str | None,
+            family_id: str | None,
+            best_state: str | None,
+            genotype: str | None,
+    ) -> str | None:
+        """Return the name of the person ID column, or its default."""
+        if person_id or (family_id and (best_state or genotype)):
+            return person_id
+        return "person_id"
+
+    @staticmethod
+    def _read_denovo_file(
+            filepath: str,
+            sep: str | None,
+            columns: _DenovoColumns,
+    ) -> pd.DataFrame:
+        """Read the de novo file with the named columns as strings."""
+        if sep is None:
+            sep = "\t"
+
+        with warnings.catch_warnings(record=True) as _:
+            warnings.filterwarnings(
+                "ignore",
+                category=pd.errors.ParserWarning,
+                message="Both a converter and dtype were specified",
+            )
+
+            return pd.read_csv(
+                filepath,
+                sep=sep,
+                dtype={
+                    columns.chrom: str,
+                    columns.ref: str,
+                    columns.alt: str,
+                    columns.person_id: str,
+                    columns.family_id: str,
+                    columns.location: str,
+                },
+                comment="#",
+                encoding="utf-8",
+                na_filter=False)
+
+    def _denovo_locus_columns(
+            self,
+            raw_df: pd.DataFrame,
+            columns: _DenovoColumns,
+    ) -> tuple[Any, Any]:
+        """Return the chromosome and the position columns."""
+        if columns.location:
+            chrom_col, pos_col = zip(
+                *map(self.split_location,
+                     raw_df[columns.location]),
+                strict=True,
+            )
+            return chrom_col, pos_col
+        assert columns.chrom is not None
+        assert columns.pos is not None
+        return raw_df.loc[:, columns.chrom], raw_df.loc[:, columns.pos]
+
+    def _denovo_variant_to_vcf(
+            self,
+            chrom: str,
+            position: int,
+            variant: str,
+            genome: ReferenceGenome,
+    ) -> tuple[Any, Any, Any]:
+        """Convert a CSHL-style variant, or give NaNs for a lost chrom."""
+        chrom = self._adjust_chrom(chrom)
+        if chrom not in self.genome.chromosomes:
+            logger.warning(
+                "chromosome %s not found in the reference genome %s; "
+                "skipping variant %s",
+                chrom, self.genome.resource.resource_id,
+                (chrom, position, variant))
+            return (np.nan, np.nan, np.nan)
+        return dae2vcf_variant(chrom, position, variant, genome)
+
+    def _denovo_variant_columns(
+            self,
+            raw_df: pd.DataFrame,
+            columns: _DenovoColumns,
+            locus: tuple[Any, Any],
+            genome: ReferenceGenome,
+    ) -> tuple[Any, Any, Any]:
+        """Return the position, the reference and the alternative columns."""
+        chrom_col, pos_col = locus
+        if columns.variant:
+            ref_alt_tuples = [
+                self._denovo_variant_to_vcf(chrom, position, variant, genome)
+                for chrom, position, variant in zip(
+                    chrom_col, pos_col, raw_df.loc[:, columns.variant],
+                    strict=True)
+            ]
+            pos_col, ref_col, alt_col = zip(*ref_alt_tuples, strict=True)
+            return pos_col, ref_col, alt_col
+        assert columns.ref is not None
+        assert columns.alt is not None
+        return pos_col, raw_df.loc[:, columns.ref], raw_df.loc[:, columns.alt]
+
+    @staticmethod
+    def _variant_families(
+            families: FamiliesData,
+            person_ids: list[str],
+            family_id: str | None,
+    ) -> set[str]:
+        """Return the IDs of the families of the persons of a variant."""
+        if family_id is not None:
+            return {
+                families.persons[family_id, pid].family_id
+                for pid in person_ids}
+
+        variant_families = set()
+        for person_id in person_ids:
+            persons = families.persons_by_person_id[person_id]
+            if len(persons) == 0:
+                continue
+            if len(persons) == 1:
+                variant_families.add(persons[0].family_id)
+                continue
+            logger.warning(
+                "person %s is in multiple families: %s",
+                person_id,
+                [f.family_id for f in persons],
+            )
+            raise ValueError(f"person {person_id} in multiple families")
+        return variant_families
+
+    def _person_mode_records(
+            self,
+            raw_df: pd.DataFrame,
+            columns: _DenovoColumns,
+            variants: tuple[Any, Any, Any, Any],
+            extra_attributes_cols: pd.Index,
+            *,
+            families: FamiliesData,
+            genome: ReferenceGenome,
+    ) -> pd.DataFrame:
+        """Build one record for each family of each variant of the file."""
+        chrom_col, pos_col, ref_col, alt_col = variants
+        with_family = columns.family_id in raw_df.columns
+        temp_df = pd.DataFrame(
+            {
+                "chrom": chrom_col,
+                "pos": pos_col,
+                "ref": ref_col,
+                "alt": alt_col,
+                "person_id": raw_df.loc[:, columns.person_id],
+            },
+        )
+        if with_family:
+            temp_df["family_id"] = raw_df.loc[:, columns.family_id]
+        grouped = temp_df.groupby([
+            "chrom", "pos", "ref", "alt",
+            "family_id" if with_family else "person_id"])
+
+        result = []
+        #  Implement support for multiallelic variants
+        for group_key, variants_indices in grouped.groups.items():
+            variant = cast(tuple[Any, ...], group_key)
+            # Here we join and then split again by ',' to handle cases
+            # where the person IDs are actually a list of IDs, separated
+            # by a ','
+            person_ids = ",".join(
+                temp_df.iloc[
+                    variants_indices].loc[:, "person_id"],
+            ).replace(";", ",").split(",")
+            variant_families = self._variant_families(
+                families, person_ids, variant[4] if with_family else None)
+
+            record = raw_df.loc[variants_indices[0]]
+            extra_attributes = record[extra_attributes_cols].to_dict()
+            # Implement support for multiallelic variants
+            for family_id in variant_families:
+                family_dict = {
+                    "chrom": variant[0],
+                    "position": variant[1],
+                    "reference": variant[2],
+                    "alternative": variant[3],
+                    "family_id": family_id,
+                    "genotype": self.produce_genotype(
+                        variant[0],
+                        variant[1],
+                        genome,
+                        families[family_id],
+                        person_ids,
+                    ),
+                    "best_state": None,
+                }
+                result.append({**family_dict, **extra_attributes})
+
+        return pd.DataFrame(result)
+
+    @staticmethod
+    def _family_mode_frame(
+            raw_df: pd.DataFrame,
+            columns: _DenovoColumns,
+            variants: tuple[Any, Any, Any, Any],
+            extra_attributes_cols: pd.Index,
+    ) -> pd.DataFrame:
+        """Build the frame of a file with a best state or a genotype."""
+        chrom_col, pos_col, ref_col, alt_col = variants
+        family_col = raw_df.loc[:, columns.family_id]
+        best_state_col: Any = None
+        genotype_col: Any = None
+        if columns.best_state:
+            best_state_col = list(
+                map(str2mat_adjust_colsep, raw_df[columns.best_state]))
+        else:
+            assert columns.genotype
+            genotype_col = list(map(str2gt, raw_df[columns.genotype]))
+
+        denovo_df = pd.DataFrame(
+            {
+                "chrom": chrom_col,
+                "position": pos_col,
+                "reference": ref_col,
+                "alternative": alt_col,
+                "family_id": family_col,
+                "genotype": genotype_col,
+                "best_state": best_state_col,
+            },
+        )
+        return denovo_df.join(raw_df[extra_attributes_cols])
+
     def _flexible_denovo_load_internal(
             self,
             filepath: str,
@@ -452,235 +714,48 @@ class DenovoLoader(VariantsGenotypesLoader):
             denovo_genotype: str | None = None,
             denovo_sep: str = "\t",
             **_kwargs: Any) -> tuple[pd.DataFrame, Any]:
-        # pylint: disable=too-many-arguments,too-many-branches
-        # pylint: disable=too-many-statements,too-many-locals
+        # pylint: disable=too-many-arguments
         assert families is not None
         assert isinstance(
             families, FamiliesData,
         ), "families must be an instance of FamiliesData!"
         assert genome, "You must provide a genome object!"
 
-        if not (denovo_location or (denovo_chrom and denovo_pos)):
-            denovo_chrom = "chrom"
-            denovo_pos = "pos"
+        denovo_chrom, denovo_pos = self._column_pair_names(
+            denovo_location, denovo_chrom, denovo_pos, ("chrom", "pos"))
+        denovo_ref, denovo_alt = self._column_pair_names(
+            denovo_variant, denovo_ref, denovo_alt, ("ref", "alt"))
+        columns = _DenovoColumns(
+            location=denovo_location,
+            variant=denovo_variant,
+            chrom=denovo_chrom,
+            pos=denovo_pos,
+            ref=denovo_ref,
+            alt=denovo_alt,
+            person_id=self._person_id_column_name(
+                denovo_person_id, denovo_family_id,
+                denovo_best_state, denovo_genotype),
+            family_id=denovo_family_id,
+            best_state=denovo_best_state,
+            genotype=denovo_genotype,
+        )
 
-        if not (denovo_variant or (denovo_ref and denovo_alt)):
-            denovo_ref = "ref"
-            denovo_alt = "alt"
+        raw_df = self._read_denovo_file(filepath, denovo_sep, columns)
+        chrom_col, pos_col = self._denovo_locus_columns(raw_df, columns)
+        pos_col, ref_col, alt_col = self._denovo_variant_columns(
+            raw_df, columns, (chrom_col, pos_col), genome)
+        variants = (chrom_col, pos_col, ref_col, alt_col)
 
-        if not (denovo_person_id
-                or (denovo_family_id
-                    and (denovo_best_state or denovo_genotype))):
-            denovo_person_id = "person_id"
+        extra_attributes_cols = raw_df.columns.difference(columns.names())
 
-        if denovo_sep is None:
-            denovo_sep = "\t"
-
-        with warnings.catch_warnings(record=True) as _:
-            warnings.filterwarnings(
-                "ignore",
-                category=pd.errors.ParserWarning,
-                message="Both a converter and dtype were specified",
-            )
-
-            raw_df = pd.read_csv(
-                filepath,
-                sep=denovo_sep,
-                dtype={
-                    denovo_chrom: str,
-                    denovo_ref: str,
-                    denovo_alt: str,
-                    denovo_person_id: str,
-                    denovo_family_id: str,
-                    denovo_location: str,
-                },
-                comment="#",
-                encoding="utf-8",
-                na_filter=False)
-
-        if denovo_location:
-            chrom_col, pos_col = zip(
-                *map(self.split_location,
-                     raw_df[denovo_location]),
-                strict=True,
-            )
+        if columns.person_id:
+            denovo_df = self._person_mode_records(
+                raw_df, columns, variants, extra_attributes_cols,
+                families=families, genome=genome)
         else:
-            assert denovo_chrom is not None
-            assert denovo_pos is not None
-            chrom_col = raw_df.loc[:, denovo_chrom]  # type: ignore
-            pos_col = raw_df.loc[:, denovo_pos]  # type: ignore
+            denovo_df = self._family_mode_frame(
+                raw_df, columns, variants, extra_attributes_cols)
 
-        if denovo_variant:
-            variant_col = raw_df.loc[:, denovo_variant]
-            ref_alt_tuples = []
-            for variant_tuple in zip(
-                    chrom_col, pos_col, variant_col, strict=True):
-                chrom = self._adjust_chrom(variant_tuple[0])
-                if chrom not in self.genome.chromosomes:
-                    logger.warning(
-                        "chromosome %s not found in the reference genome %s; "
-                        "skipping variant %s",
-                        chrom, self.genome.resource.resource_id,
-                        (chrom, variant_tuple[1], variant_tuple[2]))
-                    ref_alt_tuples.append((np.nan, np.nan, np.nan))
-                    continue
-
-                res = dae2vcf_variant(
-                    chrom,
-                    variant_tuple[1], variant_tuple[2],
-                    genome,
-                )
-                ref_alt_tuples.append(res)  # type: ignore
-
-            pos_col, ref_col, alt_col = zip(*ref_alt_tuples, strict=True)
-
-        else:
-            assert denovo_ref is not None
-            assert denovo_alt is not None
-            ref_col = raw_df.loc[:, denovo_ref]  # type: ignore
-            alt_col = raw_df.loc[:, denovo_alt]  # type: ignore
-
-        extra_attributes_cols = raw_df.columns.difference([
-            denovo_location, denovo_variant, denovo_chrom, denovo_pos,
-            denovo_ref, denovo_alt, denovo_person_id, denovo_family_id,
-            denovo_best_state, denovo_genotype,
-        ])
-
-        if denovo_person_id:
-            if denovo_family_id in raw_df.columns:
-                temp_df = pd.DataFrame(
-                    {
-                        "chrom": chrom_col,
-                        "pos": pos_col,
-                        "ref": ref_col,
-                        "alt": alt_col,
-                        "family_id": raw_df.loc[:, denovo_family_id],
-                        "person_id": raw_df.loc[:, denovo_person_id],
-                    },
-                )
-                grouped = temp_df.groupby(
-                    ["chrom", "pos", "ref", "alt", "family_id"])
-            else:
-                temp_df = pd.DataFrame(
-                    {
-                        "chrom": chrom_col,
-                        "pos": pos_col,
-                        "ref": ref_col,
-                        "alt": alt_col,
-                        "person_id": raw_df.loc[:, denovo_person_id],
-                    },
-                )
-                grouped = temp_df.groupby([
-                    "chrom", "pos", "ref", "alt", "person_id"])
-
-            result = []
-
-            #  Implement support for multiallelic variants
-            for variant, variants_indices in grouped.groups.items():
-                # Here we join and then split again by ',' to handle cases
-                # where the person IDs are actually a list of IDs, separated
-                # by a ','
-                person_ids = ",".join(
-                    temp_df.iloc[
-                        variants_indices].loc[:, "person_id"],
-                ).replace(";", ",").split(",")
-                if "family_id" in temp_df.columns:
-                    family_id = variant[4]  # type: ignore
-                    variant_families = {
-                        families.persons[family_id, pid].family_id
-                        for pid in person_ids}
-                else:
-                    variant_families = set()
-                    for person_id in person_ids:
-                        if len(families.persons_by_person_id[person_id]) == 0:
-                            continue
-                        if len(families.persons_by_person_id[person_id]) == 1:
-                            variant_families.add(
-                                families.persons_by_person_id[person_id][0]
-                                .family_id,
-                            )
-                        else:
-                            logger.warning(
-                                "person %s is in multiple families: %s",
-                                person_id,
-                                [
-                                    f.family_id
-                                    for f in families.persons_by_person_id[
-                                        person_id
-                                    ]
-                                ],
-                            )
-                            raise ValueError(
-                                f"person {person_id} in multiple families")
-
-                # Implement support for multiallelic variants
-                for family_id in variant_families:
-                    family = families[family_id]
-                    family_dict = {
-                        "chrom": variant[0],  # type: ignore
-                        "position": variant[1],  # type: ignore
-                        "reference": variant[2],  # type: ignore
-                        "alternative": variant[3],  # type: ignore
-                        "family_id": family_id,
-                        "genotype": self.produce_genotype(
-                            variant[0],  # type: ignore
-                            variant[1],  # type: ignore
-                            genome,
-                            family,
-                            person_ids,
-                        ),
-                        "best_state": None,
-                    }
-                    record = raw_df.loc[variants_indices[0]]
-                    extra_attributes = record[extra_attributes_cols].to_dict()
-
-                    result.append({**family_dict, **extra_attributes})
-
-            denovo_df = pd.DataFrame(result)
-
-        else:
-            family_col = raw_df.loc[:, denovo_family_id]
-            if denovo_best_state:
-                best_state_col = list(
-                    map(
-                        str2mat_adjust_colsep,
-                        raw_df[denovo_best_state],
-                    ),
-                )
-
-                denovo_df = pd.DataFrame(
-                    {
-                        "chrom": chrom_col,
-                        "position": pos_col,
-                        "reference": ref_col,
-                        "alternative": alt_col,
-                        "family_id": family_col,
-                        "genotype": None,
-                        "best_state": best_state_col,
-                    },
-                )
-            else:
-                assert denovo_genotype
-                genotype_col = list(
-                    map(
-                        str2gt,
-                        raw_df[denovo_genotype],
-                    ),
-                )
-                denovo_df = pd.DataFrame(
-                    {
-                        "chrom": chrom_col,
-                        "position": pos_col,
-                        "reference": ref_col,
-                        "alternative": alt_col,
-                        "family_id": family_col,
-                        "genotype": genotype_col,
-                        "best_state": None,
-                    },
-                )
-
-            extra_attributes_df = raw_df[extra_attributes_cols]
-            denovo_df = denovo_df.join(extra_attributes_df)
         denovo_df["chrom"] = denovo_df["chrom"].apply(self._adjust_chrom)
         denovo_df = denovo_df.dropna(axis=0, how="any", subset=[
             "position", "reference", "alternative"])

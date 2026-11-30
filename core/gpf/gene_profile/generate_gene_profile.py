@@ -266,73 +266,95 @@ def count_variant(
     denovo_flag: bool,
 ) -> None:
     """Count variant."""
-    # pylint: disable=invalid-name, too-many-locals, too-many-branches
+    # pylint: disable=invalid-name
     filters = gene_profiles_config.datasets[dataset_id]
-    members = set()
-
-    for aa in v.alt_alleles:
-        for member in cast(FamilyAllele, aa).variant_in_members:
-            if member is not None:
-                members.add(member)
+    members = _variant_members(v)
 
     for ps in filters.person_sets:
         pids = set(person_ids[ps.set_name])
 
         for statistic in filters.statistics:
-            if statistic.category == "denovo" and not denovo_flag:
+            if not _matches_category(statistic, denovo_flag=denovo_flag):
                 continue
-            if statistic.category == "rare" and denovo_flag:
+            if not pids.intersection(members):
                 continue
-
-            stat_id = statistic.id
-
-            in_members = pids.intersection(members)
-
-            if not in_members:
+            if not _passes_variant_checks(v, statistic):
                 continue
-
-            if statistic.get("genomic_scores"):
-                do_count = _check_variant_genomic_scores(v, statistic)
-                if not do_count:
-                    continue
-
-            if statistic.get("category") == "rare":
-                match = False
-                for aa in v.alt_alleles:
-                    freq = aa.get_attribute("af_allele_freq")
-
-                    if freq is not None and freq <= RARE_FREQUENCY_THRESHOLD:
-                        match = True
-                if not match:
-                    continue
-
-            if statistic.get("variant_types"):
-                variant_types = {
-                    allele_type_from_name(t)
-                    for t in statistic.variant_types
-                }
-                if not len(variant_types.intersection(v.variant_types)) > 0:
-                    continue
-
-            if statistic.get("roles"):
-                roles = {
-                    Role.from_name(r)
-                    for r in statistic.roles
-                }
-                v_roles = set(
-                    cast(FamilyAllele, v.alt_alleles[0]).variant_in_roles,
-                )
-                if not len(v_roles.intersection(roles)) > 0:
-                    continue
-
-            statistic_effect_types = None
-            if statistic.get("effects"):
-                statistic_effect_types = set(
-                    expand_effect_types(statistic.effects))
 
             add_variant_count(
-                v, variant_counts, ps.set_name, stat_id, statistic_effect_types,
+                v, variant_counts, ps.set_name, statistic.id,
+                _statistic_effect_types(statistic),
             )
+
+
+def _variant_members(variant: FamilyVariant) -> set[str]:
+    """Return the IDs of the members with an alt allele of the variant."""
+    members = set()
+    for aa in variant.alt_alleles:
+        for member in cast(FamilyAllele, aa).variant_in_members:
+            if member is not None:
+                members.add(member)
+    return members
+
+
+def _matches_category(statistic: Box, *, denovo_flag: bool) -> bool:
+    """Check the category of a statistic against the denovo flag."""
+    return bool(statistic.category != ("rare" if denovo_flag else "denovo"))
+
+
+def _passes_variant_checks(variant: FamilyVariant, statistic: Box) -> bool:
+    """Check the variant against the filters of a statistic.
+
+    The checks run in this order: the genomic scores, the rare
+    frequency, the variant types and the roles.
+    """
+    if statistic.get("genomic_scores") and \
+            not _check_variant_genomic_scores(variant, statistic):
+        return False
+    if statistic.get("category") == "rare" and \
+            not _has_rare_frequency(variant):
+        return False
+    if statistic.get("variant_types") and \
+            not _matches_variant_types(variant, statistic):
+        return False
+    return not statistic.get("roles") or _matches_roles(variant, statistic)
+
+
+def _has_rare_frequency(variant: FamilyVariant) -> bool:
+    """Check that an alt allele has a frequency at most the rare threshold."""
+    for aa in variant.alt_alleles:
+        freq = aa.get_attribute("af_allele_freq")
+        if freq is not None and freq <= RARE_FREQUENCY_THRESHOLD:
+            return True
+    return False
+
+
+def _matches_variant_types(variant: FamilyVariant, statistic: Box) -> bool:
+    """Check the variant types of the variant against a statistic."""
+    variant_types = {
+        allele_type_from_name(t)
+        for t in statistic.variant_types
+    }
+    return bool(variant_types.intersection(variant.variant_types))
+
+
+def _matches_roles(variant: FamilyVariant, statistic: Box) -> bool:
+    """Check the roles of the first alt allele against a statistic."""
+    roles = {
+        Role.from_name(r)
+        for r in statistic.roles
+    }
+    v_roles = set(
+        cast(FamilyAllele, variant.alt_alleles[0]).variant_in_roles,
+    )
+    return bool(v_roles.intersection(roles))
+
+
+def _statistic_effect_types(statistic: Box) -> set[str] | None:
+    """Return the expanded effect types of a statistic, if any."""
+    if statistic.get("effects"):
+        return set(expand_effect_types(statistic.effects))
+    return None
 
 
 def _check_variant_genomic_scores(

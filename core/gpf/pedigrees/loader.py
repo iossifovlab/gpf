@@ -377,6 +377,98 @@ class FamiliesLoader(CLILoader):
         if isinstance(ped_no_header, str):
             ped_no_header = str2bool(ped_no_header)
 
+        converters = FamiliesLoader._build_pedigree_converters(
+            ped_generated=ped_generated,
+            ped_not_sequenced=ped_not_sequenced,
+            ped_proband=ped_proband,
+            ped_role=ped_role,
+            ped_sex=ped_sex,
+            ped_status=ped_status,
+            enums_as_values=enums_as_values,
+        )
+
+        file_header: tuple[str, ...] | None = None
+        if ped_no_header:
+            file_header = FamiliesLoader._produce_header_from_indices(
+                ped_family=ped_family,
+                ped_person=ped_person,
+                ped_mom=ped_mom,
+                ped_dad=ped_dad,
+                ped_sex=ped_sex,
+                ped_status=ped_status,
+                ped_role=ped_role,
+                ped_proband=ped_proband,
+                ped_layout=ped_layout,
+                ped_generated=ped_generated,
+                ped_not_sequenced=ped_not_sequenced,
+                ped_sample_id=ped_sample_id,
+            )
+
+            ped_family = PEDIGREE_COLUMN_NAMES["family"]
+            ped_person = PEDIGREE_COLUMN_NAMES["person"]
+            ped_mom = PEDIGREE_COLUMN_NAMES["mother"]
+            ped_dad = PEDIGREE_COLUMN_NAMES["father"]
+            ped_sex = PEDIGREE_COLUMN_NAMES["sex"]
+            ped_status = PEDIGREE_COLUMN_NAMES["status"]
+            ped_role = PEDIGREE_COLUMN_NAMES["role"]
+            ped_proband = PEDIGREE_COLUMN_NAMES["proband"]
+            ped_layout = PEDIGREE_COLUMN_NAMES["layout"]
+            ped_generated = PEDIGREE_COLUMN_NAMES["generated"]
+            ped_not_sequenced = PEDIGREE_COLUMN_NAMES["not_sequenced"]
+            ped_sample_id = PEDIGREE_COLUMN_NAMES["sample id"]
+
+        ped_df = FamiliesLoader._read_pedigree_frame(
+            pedigree_filepath,
+            ped_sep=ped_sep,
+            converters=converters,
+            file_header=file_header,
+        )
+
+        FamiliesLoader._fill_pedigree_sample_ids(
+            ped_df,
+            ped_person=ped_person,
+            ped_generated=ped_generated,
+            ped_not_sequenced=ped_not_sequenced,
+            ped_sample_id=ped_sample_id,
+        )
+        FamiliesLoader._unset_false_pedigree_flags(
+            ped_df,
+            ped_generated=ped_generated,
+            ped_not_sequenced=ped_not_sequenced,
+        )
+
+        ped_df = ped_df.rename(
+            columns={
+                ped_family: PEDIGREE_COLUMN_NAMES["family"],
+                ped_person: PEDIGREE_COLUMN_NAMES["person"],
+                ped_mom: PEDIGREE_COLUMN_NAMES["mother"],
+                ped_dad: PEDIGREE_COLUMN_NAMES["father"],
+                ped_sex: PEDIGREE_COLUMN_NAMES["sex"],
+                ped_status: PEDIGREE_COLUMN_NAMES["status"],
+                ped_role: PEDIGREE_COLUMN_NAMES["role"],
+                ped_proband: PEDIGREE_COLUMN_NAMES["proband"],
+                ped_sample_id: PEDIGREE_COLUMN_NAMES["sample id"],
+            },
+        )
+
+        if ped_no_role:
+            ped_df["role"] = pd.Series(index=ped_df.index, data=None)
+
+        FamiliesLoader._check_pedigree_required_columns(ped_df)
+        return ped_df
+
+    @staticmethod
+    def _build_pedigree_converters(
+        *,
+        ped_generated: str | int,
+        ped_not_sequenced: str | int,
+        ped_proband: str | int,
+        ped_role: str | int,
+        ped_sex: str | int,
+        ped_status: str | int,
+        enums_as_values: bool,
+    ) -> dict[str | int, Callable[[str], Any]]:
+        """Build the column converters of a pedigree read."""
         converters: dict[str | int, Callable[[str], Any]] = {
             ped_generated: str2bool,
             ped_not_sequenced: str2bool,
@@ -395,6 +487,16 @@ class FamiliesLoader(CLILoader):
                 ped_status: Status.from_name,
             })
         converters.update(dict.fromkeys(ALL_FAMILY_TAG_LABELS, str2bool))
+        return converters
+
+    @staticmethod
+    def _read_pedigree_frame(
+        pedigree_filepath: PedigreeIO, *,
+        ped_sep: str,
+        converters: dict[str | int, Callable[[str], Any]],
+        file_header: tuple[str, ...] | None,
+    ) -> pd.DataFrame:
+        """Read a pedigree file, with a header or with the given names."""
         dtypes: dict[str, Any] = defaultdict(lambda: str)
 
         read_csv_func = partial(
@@ -414,34 +516,7 @@ class FamiliesLoader(CLILoader):
                 message="Both a converter and dtype were specified",
             )
 
-            if ped_no_header:
-                file_header = FamiliesLoader._produce_header_from_indices(
-                    ped_family=ped_family,
-                    ped_person=ped_person,
-                    ped_mom=ped_mom,
-                    ped_dad=ped_dad,
-                    ped_sex=ped_sex,
-                    ped_status=ped_status,
-                    ped_role=ped_role,
-                    ped_proband=ped_proband,
-                    ped_layout=ped_layout,
-                    ped_generated=ped_generated,
-                    ped_not_sequenced=ped_not_sequenced,
-                    ped_sample_id=ped_sample_id,
-                )
-
-                ped_family = PEDIGREE_COLUMN_NAMES["family"]
-                ped_person = PEDIGREE_COLUMN_NAMES["person"]
-                ped_mom = PEDIGREE_COLUMN_NAMES["mother"]
-                ped_dad = PEDIGREE_COLUMN_NAMES["father"]
-                ped_sex = PEDIGREE_COLUMN_NAMES["sex"]
-                ped_status = PEDIGREE_COLUMN_NAMES["status"]
-                ped_role = PEDIGREE_COLUMN_NAMES["role"]
-                ped_proband = PEDIGREE_COLUMN_NAMES["proband"]
-                ped_layout = PEDIGREE_COLUMN_NAMES["layout"]
-                ped_generated = PEDIGREE_COLUMN_NAMES["generated"]
-                ped_not_sequenced = PEDIGREE_COLUMN_NAMES["not_sequenced"]
-                ped_sample_id = PEDIGREE_COLUMN_NAMES["sample id"]
+            if file_header is not None:
                 ped_df = cast(
                     pd.DataFrame,
                     read_csv_func(
@@ -455,7 +530,17 @@ class FamiliesLoader(CLILoader):
         for warn in warn_messages:
             warnings.showwarning(
                 warn.message, warn.category, warn.filename, warn.lineno)
+        return ped_df
 
+    @staticmethod
+    def _fill_pedigree_sample_ids(
+        ped_df: pd.DataFrame, *,
+        ped_person: str | int,
+        ped_generated: str | int,
+        ped_not_sequenced: str | int,
+        ped_sample_id: str | int,
+    ) -> None:
+        """Fill the empty sample IDs of a pedigree frame in place."""
         if ped_sample_id in ped_df:
             if ped_generated in ped_df or ped_not_sequenced in ped_df:
 
@@ -484,6 +569,14 @@ class FamiliesLoader(CLILoader):
             sample_ids = pd.Series(
                 data=ped_df[ped_person].values)
             ped_df[ped_sample_id] = sample_ids
+
+    @staticmethod
+    def _unset_false_pedigree_flags(
+        ped_df: pd.DataFrame, *,
+        ped_generated: str | int,
+        ped_not_sequenced: str | int,
+    ) -> None:
+        """Map the false generated and not_sequenced values to None."""
         if ped_generated in ped_df:
             ped_df[ped_generated] = ped_df[
                 ped_generated].apply(
@@ -493,23 +586,9 @@ class FamiliesLoader(CLILoader):
                 ped_not_sequenced].apply(
                     lambda v: v or None)
 
-        ped_df = ped_df.rename(
-            columns={
-                ped_family: PEDIGREE_COLUMN_NAMES["family"],
-                ped_person: PEDIGREE_COLUMN_NAMES["person"],
-                ped_mom: PEDIGREE_COLUMN_NAMES["mother"],
-                ped_dad: PEDIGREE_COLUMN_NAMES["father"],
-                ped_sex: PEDIGREE_COLUMN_NAMES["sex"],
-                ped_status: PEDIGREE_COLUMN_NAMES["status"],
-                ped_role: PEDIGREE_COLUMN_NAMES["role"],
-                ped_proband: PEDIGREE_COLUMN_NAMES["proband"],
-                ped_sample_id: PEDIGREE_COLUMN_NAMES["sample id"],
-            },
-        )
-
-        if ped_no_role:
-            ped_df["role"] = pd.Series(index=ped_df.index, data=None)
-
+    @staticmethod
+    def _check_pedigree_required_columns(ped_df: pd.DataFrame) -> None:
+        """Raise ValueError when a required pedigree column is missing."""
         if not set(PED_COLUMNS_REQUIRED) <= set(ped_df.columns):
             missing_columns = set(PED_COLUMNS_REQUIRED).difference(
                 set(ped_df.columns),
@@ -519,7 +598,6 @@ class FamiliesLoader(CLILoader):
             raise ValueError(
                 f"pedigree file missing columns {message}",
             )
-        return ped_df
 
     @staticmethod
     def load_simple_families_file(
