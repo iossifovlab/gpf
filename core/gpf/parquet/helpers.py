@@ -109,8 +109,7 @@ def _try_merge_parquets(
 
     compression = _collect_in_files_compression(in_files)
 
-    batches = []
-    batches_row_count = 0
+    batches: list[pa.RecordBatch] = []
     parq_file = None
 
     for in_file in in_files:
@@ -121,20 +120,11 @@ def _try_merge_parquets(
             with in_fs.open_input_file(in_fn) as parquet_native_file:
                 parq_file = pq.ParquetFile(parquet_native_file)
                 if out_parquet is None:
-                    out_filesystem, out_filename = url_to_pyarrow_fs(out_file)
-                    out_parquet = pq.ParquetWriter(
-                        out_filename, parq_file.schema_arrow,
-                        filesystem=out_filesystem,
-                        compression=compression,  # type: ignore
-                        version=parqet_version,  # type: ignore
-                    )
-                for batch in parq_file.iter_batches():
-                    batches.append(batch)
-                    batches_row_count += batch.num_rows
-                    if batches_row_count >= row_group_size:
-                        _merge_flush_batches(batches, out_parquet)
-                        batches = []
-                        batches_row_count = 0
+                    out_parquet = _create_merge_writer(
+                        out_file, parq_file.schema_arrow,
+                        compression, parqet_version)
+                _merge_file_batches(
+                    parq_file, out_parquet, batches, row_group_size)
 
         except pa.ArrowInvalid:
             logger.exception(
@@ -144,29 +134,77 @@ def _try_merge_parquets(
             logger.warning(
                 "missing chunk parquet file: %s", in_file)
 
-    if len(batches) > 0:
-        assert parq_file is not None
-        if out_parquet is None:
-            out_filesystem, out_filename = url_to_pyarrow_fs(out_file)
-            out_parquet = pq.ParquetWriter(
-                out_filename, parq_file.schema_arrow,
-                filesystem=out_filesystem,
-                compression=compression,  # type: ignore
-                version=parqet_version,  # type: ignore
-            )
-        table = pa.Table.from_batches(batches)
-        out_parquet.write_table(table)
-
-    batches = []
-    batches_row_count = 0
+    out_parquet = _merge_write_remaining_batches(
+        batches, parq_file, out_parquet,
+        out_file, compression, parqet_version)
 
     if out_parquet is not None:
         out_parquet.close()
 
     if delete_in_files:
-        for in_file in in_files:
-            try:
-                fs, path = url_to_fs(in_file)
-                fs.rm_file(path)
-            except FileNotFoundError:
-                logger.warning("missing chunk parquet file: %s", in_file)
+        _delete_merged_in_files(in_files)
+
+
+def _create_merge_writer(
+    out_file: str,
+    schema: pa.Schema,
+    compression: str | dict[str, str],
+    parqet_version: str | None,
+) -> pq.ParquetWriter:
+    out_filesystem, out_filename = url_to_pyarrow_fs(out_file)
+    return pq.ParquetWriter(
+        out_filename, schema,
+        filesystem=out_filesystem,
+        compression=compression,  # type: ignore
+        version=parqet_version,  # type: ignore
+    )
+
+
+def _merge_file_batches(
+    parq_file: pq.ParquetFile,
+    out_parquet: pq.ParquetWriter,
+    batches: list[pa.RecordBatch],
+    row_group_size: int,
+) -> None:
+    """Append the batches of one file and flush at `row_group_size`.
+
+    The function changes `batches` in place, so that the caller sees each
+    flush even when an error stops the loop. The row count carries over
+    from one input file to the next.
+    """
+    batches_row_count = sum(batch.num_rows for batch in batches)
+    for batch in parq_file.iter_batches():
+        batches.append(batch)
+        batches_row_count += batch.num_rows
+        if batches_row_count >= row_group_size:
+            _merge_flush_batches(batches, out_parquet)
+            batches.clear()
+            batches_row_count = 0
+
+
+def _merge_write_remaining_batches(
+    batches: list[pa.RecordBatch],
+    parq_file: pq.ParquetFile | None,
+    out_parquet: pq.ParquetWriter | None,
+    out_file: str,
+    compression: str | dict[str, str],
+    parqet_version: str | None,
+) -> pq.ParquetWriter | None:
+    if len(batches) > 0:
+        assert parq_file is not None
+        if out_parquet is None:
+            out_parquet = _create_merge_writer(
+                out_file, parq_file.schema_arrow,
+                compression, parqet_version)
+        table = pa.Table.from_batches(batches)
+        out_parquet.write_table(table)
+    return out_parquet
+
+
+def _delete_merged_in_files(in_files: list[str]) -> None:
+    for in_file in in_files:
+        try:
+            fs, path = url_to_fs(in_file)
+            fs.rm_file(path)
+        except FileNotFoundError:
+            logger.warning("missing chunk parquet file: %s", in_file)
