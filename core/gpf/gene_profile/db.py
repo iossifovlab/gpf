@@ -379,85 +379,16 @@ class GeneProfileDBWriter:
     def _gp_table_columns(
         self, *,
         with_types: bool = True,
-    ) -> list[ColumnDef]:  # pylint: disable=too-many-locals
-        columns = []
-        constraints = [ColumnConstraint(kind=PrimaryKeyColumnConstraint())] \
-            if with_types else []
-        columns.append(
-            ColumnDef(
-                this="symbol_name",
-                kind=DataType(
-                    this=DataType.Type.VARCHAR,
-                ) if with_types else None,
-                constraints=constraints,
-            ),
-        )
+    ) -> list[ColumnDef]:
+        columns = [_symbol_name_column(with_types=with_types)]
         if len(self.configuration) == 0:
             return columns
-        for category in self.configuration["gene_sets"]:
-            category_name = category["category"]
-
-            rank_col = f"{category_name}_rank"
-
-            columns.append(
-                ColumnDef(
-                    this=f'"{rank_col}"',
-                    kind=DataType(
-                        this=DataType.Type.INT,
-                    ) if with_types else None,
-                ),
-            )
-            for gene_set in category["sets"]:
-                set_id = gene_set["set_id"]
-                collection_id = gene_set["collection_id"]
-                full_set_id = f"{collection_id}_{set_id}"
-                columns.append(
-                    ColumnDef(
-                        this=f'"{full_set_id}"',
-                        kind=DataType(
-                            this=DataType.Type.INT,
-                        ) if with_types else None,
-                    ),
-                )
-
-        for category in self.configuration["gene_scores"]:
-            category_name = category["category"]
-            for score in category["scores"]:
-                score_name = score["score_name"]
-                col = f"{category_name}_{score_name}"
-                columns.append(
-                    ColumnDef(
-                        this=f'"{col}"',
-                        kind=DataType(
-                            this=DataType.Type.FLOAT,
-                        ) if with_types else None,
-                    ),
-                )
-
-        for dataset_id in self.configuration["datasets"]:
-            config_section = self.configuration["datasets"][dataset_id]
-            for person_set in config_section["person_sets"]:
-                set_name = person_set["set_name"]
-                for stat in config_section["statistics"]:
-                    stat_id = stat["id"]
-                    column_name = f"{dataset_id}_{set_name}_{stat_id}"
-                    columns.append(
-                        ColumnDef(
-                            this=f'"{column_name}"',
-                            kind=DataType(
-                                this=DataType.Type.FLOAT,
-                            ) if with_types else None,
-                        ),
-                    )
-                    rate_col_name = f"{column_name}_rate"
-                    columns.append(
-                        ColumnDef(
-                            this=f'"{rate_col_name}"',
-                            kind=DataType(
-                                this=DataType.Type.FLOAT,
-                            ) if with_types else None,
-                        ),
-                    )
+        columns.extend(_gene_set_columns(
+            self.configuration["gene_sets"], with_types=with_types))
+        columns.extend(_gene_score_columns(
+            self.configuration["gene_scores"], with_types=with_types))
+        columns.extend(_dataset_columns(
+            self.configuration["datasets"], with_types=with_types))
         return columns
 
     def create_gp_table(self) -> None:
@@ -568,3 +499,80 @@ class GeneProfileDBWriter:
                         "updated %s/%s GP statistics in %.2f seconds",
                         idx, len(gs_values), elapsed)
             connection.commit()
+
+
+def _column_def(
+    name: str,
+    kind: DataType.Type,
+    *,
+    with_types: bool,
+) -> ColumnDef:
+    """Build one quoted column of the gene profile table."""
+    return ColumnDef(
+        this=f'"{name}"',
+        kind=DataType(this=kind) if with_types else None,
+    )
+
+
+def _symbol_name_column(*, with_types: bool) -> ColumnDef:
+    """Build the primary key column of the gene profile table."""
+    constraints = [ColumnConstraint(kind=PrimaryKeyColumnConstraint())] \
+        if with_types else []
+    return ColumnDef(
+        this="symbol_name",
+        kind=DataType(
+            this=DataType.Type.VARCHAR,
+        ) if with_types else None,
+        constraints=constraints,
+    )
+
+
+def _gene_set_columns(
+    gene_sets: list[Any], *, with_types: bool,
+) -> list[ColumnDef]:
+    """Build the rank column and the set columns of each category."""
+    columns: list[ColumnDef] = []
+    for category in gene_sets:
+        columns.append(_column_def(
+            f"{category['category']}_rank",
+            DataType.Type.INT, with_types=with_types))
+        for gene_set in category["sets"]:
+            set_id = gene_set["set_id"]
+            full_set_id = f"{gene_set['collection_id']}_{set_id}"
+            columns.append(_column_def(
+                full_set_id, DataType.Type.INT, with_types=with_types))
+    return columns
+
+
+def _gene_score_columns(
+    gene_scores: list[Any], *, with_types: bool,
+) -> list[ColumnDef]:
+    """Build one column for each score of each category."""
+    columns: list[ColumnDef] = []
+    for category in gene_scores:
+        category_name = category["category"]
+        columns.extend(
+            _column_def(
+                f"{category_name}_{score['score_name']}",
+                DataType.Type.FLOAT, with_types=with_types)
+            for score in category["scores"]
+        )
+    return columns
+
+
+def _dataset_columns(
+    datasets: dict[str, Any], *, with_types: bool,
+) -> list[ColumnDef]:
+    """Build the count and the rate column of each dataset statistic."""
+    columns: list[ColumnDef] = []
+    for dataset_id, config_section in datasets.items():
+        for person_set in config_section["person_sets"]:
+            set_name = person_set["set_name"]
+            for stat in config_section["statistics"]:
+                name = f"{dataset_id}_{set_name}_{stat['id']}"
+                columns.extend(
+                    _column_def(
+                        col, DataType.Type.FLOAT, with_types=with_types)
+                    for col in (name, f"{name}_rate")
+                )
+    return columns
