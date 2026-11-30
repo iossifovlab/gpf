@@ -1,11 +1,13 @@
 # pylint: disable=W0621,C0114,C0116,W0212,W0613,too-many-lines
 import pathlib
+from types import SimpleNamespace
+from typing import cast
 from unittest.mock import MagicMock
 
 import pytest
 import pytest_mock
 
-from gpf.pheno.pheno_data import PhenotypeGroup, PhenotypeStudy
+from gpf.pheno.pheno_data import PhenotypeData, PhenotypeGroup, PhenotypeStudy
 from gpf.pheno.registry import PhenoRegistry
 from gpf.pheno.storage import PhenotypeStorage, PhenotypeStorageRegistry
 from gpf.studies.variants_db import DEFAULT_STUDY_CONFIG
@@ -246,3 +248,70 @@ def test_default_person_sets_configuration(
     assert "person_set_collections" in config
     assert config["person_set_collections"] == \
         DEFAULT_STUDY_CONFIG["person_set_collections"]
+
+
+def _fake_pheno(config: dict) -> PhenotypeData:
+    return cast(
+        PhenotypeData, SimpleNamespace(pheno_id="p1", config=config))
+
+
+@pytest.mark.parametrize("lock", [True, False])
+def test_register_phenotype_data_adds_new_id(
+    empty_registry: PhenoRegistry, *, lock: bool,
+) -> None:
+    pheno = _fake_pheno({"id": "p1"})
+
+    empty_registry.register_phenotype_data(pheno, lock=lock)
+
+    assert empty_registry._cache == {"p1": pheno}
+    assert empty_registry.has_phenotype_data("p1")
+    assert empty_registry.get_phenotype_data_config("p1") == {"id": "p1"}
+    assert empty_registry.get_phenotype_data_ids() == ["p1"]
+
+
+@pytest.mark.parametrize("lock", [True, False])
+def test_register_phenotype_data_ignores_a_known_id(
+    empty_registry: PhenoRegistry, *, lock: bool,
+) -> None:
+    first = _fake_pheno({"id": "p1", "name": "first"})
+    second = _fake_pheno({"id": "p1", "name": "second"})
+    empty_registry.register_phenotype_data(first, lock=lock)
+
+    empty_registry.register_phenotype_data(second, lock=lock)
+
+    assert empty_registry._cache["p1"] is first
+    assert empty_registry.get_phenotype_data_config("p1") == \
+        {"id": "p1", "name": "first"}
+    assert empty_registry.get_phenotype_data_ids() == ["p1"]
+
+
+@pytest.mark.parametrize("lock", [True, False])
+def test_register_phenotype_data_replaces_a_config_without_instance(
+    empty_registry: PhenoRegistry, *, lock: bool,
+) -> None:
+    empty_registry._study_configs["p1"] = {"id": "p1", "name": "old"}
+    pheno = _fake_pheno({"id": "p1", "name": "new"})
+
+    empty_registry.register_phenotype_data(pheno, lock=lock)
+
+    assert empty_registry._cache["p1"] is pheno
+    assert empty_registry.get_phenotype_data_config("p1") == \
+        {"id": "p1", "name": "new"}
+
+
+@pytest.mark.parametrize(("lock", "expected_enters"), [(True, 1), (False, 0)])
+def test_register_phenotype_data_takes_the_cache_lock_only_when_asked(
+    empty_registry: PhenoRegistry,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    lock: bool,
+    expected_enters: int,
+) -> None:
+    cache_lock = MagicMock()
+    monkeypatch.setattr(PhenoRegistry, "CACHE_LOCK", cache_lock)
+
+    empty_registry.register_phenotype_data(
+        _fake_pheno({"id": "p1"}), lock=lock)
+
+    assert cache_lock.__enter__.call_count == expected_enters
+    assert "p1" in empty_registry._cache
