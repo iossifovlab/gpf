@@ -206,8 +206,8 @@ class DuckDbLegacyStorage(GenotypeStorage, DuckDbConnectionFactory):
             s3_fs = self._s3_filesystem()
             info = s3_fs.info(self.get_db_filename())
             logger.exception(
-                "duckdb s3 connection error: secret: %s; attach: %s; info: %s",
-                s3_secret_clause, s3_attach_db_clause, info)
+                "duckdb s3 connection error: attach: %s; info: %s",
+                s3_attach_db_clause, info)
             raise
 
         return connection

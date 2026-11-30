@@ -131,11 +131,10 @@ def test_s3_connect_with_db_and_default_read_only_fails_assert(
     s3_filesystem.info.assert_called_once_with(DB)
     errors = [r for r in caplog.records if r.levelno == logging.ERROR]
     assert len(errors) == 1
-    # The content of the secret is not pinned, so a redaction stays green.
     message = errors[0].getMessage()
-    assert message.startswith("duckdb s3 connection error: secret: ")
-    assert message.endswith(
-        f"; attach: ; info: {s3_filesystem.info.return_value}")
+    assert message == (
+        "duckdb s3 connection error: attach: ; "
+        f"info: {s3_filesystem.info.return_value}")
     assert errors[0].exc_info is not None
     assert errors[0].exc_info[0] is AssertionError
 
@@ -214,3 +213,59 @@ def test_s3_connect_failure_of_info_replaces_original_error(
     assert exc_info.value is info_failure
     assert exc_info.value.__context__ is failure
     assert not [r for r in caplog.records if r.levelno == logging.ERROR]
+
+
+@pytest.fixture
+def fake_credentials(monkeypatch: pytest.MonkeyPatch) -> tuple[str, str]:
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "TEST_KEY_ID")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "TEST_SECRET")
+    return "TEST_KEY_ID", "TEST_SECRET"
+
+
+@pytest.mark.usefixtures("sleep")
+def test_s3_connect_failure_log_holds_no_credentials(
+    connection: MagicMock,
+    s3_filesystem: MagicMock,
+    fake_credentials: tuple[str, str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    storage = _storage(db=DB)
+    attach = storage._s3_attach_db_clause()
+
+    def fail_on_attach(query: str) -> None:
+        if query == attach:
+            raise RuntimeError("attach failed")
+
+    connection.sql.side_effect = fail_on_attach
+
+    with caplog.at_level(logging.INFO, logger=MODULE), \
+            pytest.raises(RuntimeError):
+        storage._s3_connect(read_only=True)
+
+    errors = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(errors) == 1
+    message = errors[0].getMessage()
+    formatted = logging.Formatter().format(errors[0])
+    for value in fake_credentials:
+        assert value not in message
+        assert value not in formatted
+    assert f"attach: {attach}; " in message
+    assert f"info: {s3_filesystem.info.return_value}" in message
+    assert errors[0].exc_info is not None
+    assert errors[0].exc_info[0] is RuntimeError
+
+
+def test_s3_connect_secret_query_keeps_credentials(
+    connection: MagicMock,
+    fake_credentials: tuple[str, str],
+) -> None:
+    storage = _storage()
+
+    storage._s3_connect()
+
+    secret_queries = [
+        q for q in _queries(connection) if "create secret" in q]
+    assert len(secret_queries) == 1
+    key_id, secret = fake_credentials
+    assert f"key_id '{key_id}'" in secret_queries[0]
+    assert f"secret '{secret}'" in secret_queries[0]
