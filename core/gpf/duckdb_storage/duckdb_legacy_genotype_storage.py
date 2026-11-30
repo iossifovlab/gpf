@@ -184,8 +184,7 @@ class DuckDbLegacyStorage(GenotypeStorage, DuckDbConnectionFactory):
         connection.sql("INSTALL httpfs;")
         connection.sql("LOAD httpfs;")
 
-        s3_secret_clause = self._s3_secret_clause()
-        connection.sql(s3_secret_clause)
+        connection.sql(self._s3_secret_clause())
 
         s3_attach_db_clause = ""
         try:
