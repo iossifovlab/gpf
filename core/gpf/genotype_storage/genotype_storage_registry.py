@@ -1,12 +1,12 @@
 import logging
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from typing import Any
 
 from gpf.genotype_storage.genotype_storage import GenotypeStorage
-from gpf.query_variants.query_runners import QueryResult
+from gpf.query_variants.query_runners import QueryResult, QueryRunner
 from gpf.variants.family_variant import FamilyVariant
 from gpf.variants.variant import SummaryVariant
 
@@ -193,17 +193,10 @@ class GenotypeStorageRegistry:
         """Query variants for the given of study ids and kwargs."""
         if not len(study_kwargs) > 0:
             return
-        runners = []
-        for study_id, kwargs in study_kwargs:
-            storage = self.find_storage(study_id)
-            runner = storage.create_runner(study_id, kwargs)
-            if runner is not None:
-                runners.append(runner)
+        runners = self._create_family_runners(study_kwargs)
 
         kwargs = study_kwargs[0][1]
 
-        index = 0
-        seen = set()
         unique_family_variants = bool(kwargs.get("unique_family_variants"))
         limit = kwargs.get("limit", limit)
 
@@ -211,86 +204,66 @@ class GenotypeStorageRegistry:
         try:
             if len(runners) == 0:
                 return
-            variants_result = QueryResult(
-                self.executor, runners, limit=limit)
-
-            variants_result.start()
-            elapsed = time.time() - started
-
-            with closing(variants_result) as variants:
-                for variant in variants:
-                    if variant is None:
-                        continue
-
-                    fvuid = variant.fvuid
-                    if unique_family_variants and fvuid in seen:
-                        continue
-                    seen.add(fvuid)
-
-                    index += 1
-                    if limit and index > limit:
-                        break
-
-                    yield variant
+            yield from self._iter_family_variants(
+                runners, limit, unique_family_variants=unique_family_variants)
         except GeneratorExit:
             pass
         finally:
             elapsed = time.time() - started
             logger.debug("query variants elapsed: %.3f", elapsed)
 
+    def _create_family_runners(
+        self, study_kwargs: list[tuple[str, dict[str, Any]]],
+    ) -> list[QueryRunner]:
+        """Create a family variants runner for each study that has one."""
+        runners = []
+        for study_id, kwargs in study_kwargs:
+            storage = self.find_storage(study_id)
+            runner = storage.create_runner(study_id, kwargs)
+            if runner is not None:
+                runners.append(runner)
+        return runners
+
+    def _iter_family_variants(
+        self, runners: list[QueryRunner], limit: int | None, *,
+        unique_family_variants: bool,
+    ) -> Iterator[FamilyVariant]:
+        """Run the runners and yield their family variants."""
+        variants_result = QueryResult(
+            self.executor, runners, limit=limit)
+        variants_result.start()
+
+        index = 0
+        seen = set()
+        with closing(variants_result) as variants:
+            for variant in variants:
+                if variant is None:
+                    continue
+
+                fvuid = variant.fvuid
+                if unique_family_variants and fvuid in seen:
+                    continue
+                seen.add(fvuid)
+
+                index += 1
+                if limit and index > limit:
+                    break
+
+                yield variant
+
     def query_summary_variants(
         self, study_ids: list[str], kwargs: dict[str, Any],
         limit: int | None = None,
     ) -> Iterable[SummaryVariant]:
         """Query summary variants for the given of study ids and kwargs."""
-        runners = []
-        for study_id in study_ids:
-            storage = self.find_storage(study_id)
-            runner = storage.create_summary_runner(study_id, kwargs)
-            if runner is not None:
-                runners.append(runner)
+        runners = self._create_summary_runners(study_ids, kwargs)
         limit = kwargs.get("limit", limit)
         query = QueryResult(
             self.executor, runners, limit=limit)
 
-        if query is None:
-            return
-        variants: dict[str, Any] = {}
         started = time.time()
         query.start()
-        with closing(query) as variants_result:
-            for v in variants_result:
-                if v is None:
-                    continue
-
-                if v.svuid in variants:
-                    existing = variants[v.svuid]
-                    fv_count = existing.get_attribute(
-                        "family_variants_count")[0]
-                    if fv_count is None:
-                        continue
-                    fv_count += v.get_attribute("family_variants_count")[0]
-                    seen_in_status = existing.get_attribute(
-                        "seen_in_status")[0]
-                    seen_in_status = \
-                        seen_in_status | \
-                        v.get_attribute("seen_in_status")[0]
-
-                    seen_as_denovo = existing.get_attribute(
-                        "seen_as_denovo")[0]
-                    seen_as_denovo = \
-                        seen_as_denovo or \
-                        v.get_attribute("seen_as_denovo")[0]
-                    new_attributes = {
-                        "family_variants_count": [fv_count],
-                        "seen_in_status": [seen_in_status],
-                        "seen_as_denovo": [seen_as_denovo],
-                    }
-                    v.update_attributes(new_attributes)
-
-                variants[v.svuid] = v
-                if limit and len(variants) >= limit:
-                    break
+        variants = self._collect_summary_variants(query, limit)
 
         elapsed = time.time() - started
         logger.info(
@@ -298,3 +271,58 @@ class GenotypeStorageRegistry:
             study_ids, elapsed)
 
         yield from variants.values()
+
+    def _create_summary_runners(
+        self, study_ids: list[str], kwargs: dict[str, Any],
+    ) -> list[QueryRunner]:
+        """Create a summary variants runner for each study that has one."""
+        runners = []
+        for study_id in study_ids:
+            storage = self.find_storage(study_id)
+            runner = storage.create_summary_runner(study_id, kwargs)
+            if runner is not None:
+                runners.append(runner)
+        return runners
+
+    @staticmethod
+    def _merge_summary_variant(existing: Any, variant: Any) -> bool:
+        """Merge the attributes of a stored variant into a new variant.
+
+        Return `False` when the stored variant has no family variants
+        count. Then the caller keeps the stored variant.
+        """
+        fv_count = existing.get_attribute("family_variants_count")[0]
+        if fv_count is None:
+            return False
+        fv_count += variant.get_attribute("family_variants_count")[0]
+        seen_in_status = \
+            existing.get_attribute("seen_in_status")[0] | \
+            variant.get_attribute("seen_in_status")[0]
+        seen_as_denovo = \
+            existing.get_attribute("seen_as_denovo")[0] or \
+            variant.get_attribute("seen_as_denovo")[0]
+        variant.update_attributes({
+            "family_variants_count": [fv_count],
+            "seen_in_status": [seen_in_status],
+            "seen_as_denovo": [seen_as_denovo],
+        })
+        return True
+
+    def _collect_summary_variants(
+        self, query: QueryResult, limit: int | None,
+    ) -> dict[str, Any]:
+        """Collect the summary variants of a query and merge duplicates."""
+        variants: dict[str, Any] = {}
+        with closing(query) as variants_result:
+            for v in variants_result:
+                if v is None:
+                    continue
+
+                if v.svuid in variants and \
+                        not self._merge_summary_variant(variants[v.svuid], v):
+                    continue
+
+                variants[v.svuid] = v
+                if limit and len(variants) >= limit:
+                    break
+        return variants
