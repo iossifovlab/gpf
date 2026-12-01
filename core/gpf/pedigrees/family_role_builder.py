@@ -174,6 +174,10 @@ class FamilyRoleBuilder:  # pylint: disable=too-few-public-methods
                 dad.person_id, allow_missing=True):
             return
 
+        self._assign_roles_paternal_grandparents(dad)
+        self._assign_roles_paternal_uncles_aunts_and_cousins(dad)
+
+    def _assign_roles_paternal_grandparents(self, dad: Person) -> None:
         if dad.dad_id is not None:
             gd = self.family.persons.get(dad.dad_id)
             if gd is not None:
@@ -184,6 +188,9 @@ class FamilyRoleBuilder:  # pylint: disable=too-few-public-methods
             if gm is not None:
                 self._set_person_role(gm, Role.paternal_grandmother)
 
+    def _assign_roles_paternal_uncles_aunts_and_cousins(
+        self, dad: Person,
+    ) -> None:
         grandparents_mating_id = Mating.parents_id(dad)
         grandparents_mating = self.family_matings[grandparents_mating_id]
         for person_id in grandparents_mating.children:
@@ -264,6 +271,12 @@ class FamilyRoleBuilder:  # pylint: disable=too-few-public-methods
                 proband.person_id, allow_missing=True):
             return
 
+        self._assign_roles_step_dads_and_maternal_half_siblings(proband)
+        self._assign_roles_step_moms_and_paternal_half_siblings(proband)
+
+    def _assign_roles_step_dads_and_maternal_half_siblings(
+        self, proband: Person,
+    ) -> None:
         mom = self.family.persons.get(proband.mom_id) \
             if proband.mom_id else None
         if mom is not None:
@@ -282,6 +295,10 @@ class FamilyRoleBuilder:  # pylint: disable=too-few-public-methods
                     self._set_person_role(
                         halfsibling, Role.maternal_half_sibling,
                     )
+
+    def _assign_roles_step_moms_and_paternal_half_siblings(
+        self, proband: Person,
+    ) -> None:
         dad = self.family.persons.get(proband.dad_id) \
             if proband.dad_id else None
         if dad is not None:
