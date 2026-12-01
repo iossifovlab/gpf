@@ -178,3 +178,83 @@ def test_children_ids_with_leaves_drop_repeated_child(
     repeated: GenotypeDataGroup,
 ) -> None:
     assert repeated.get_children_ids() == ["study_1", "study_2"]
+
+
+def _leaf_ids(group: GenotypeData) -> list[str]:
+    return [leaf.study_id for leaf in group.get_leaf_children()]
+
+
+def test_leaf_children_of_study_is_empty(
+    studies: StudiesSetup,
+) -> None:
+    assert studies.study1.get_leaf_children() == []
+
+
+def test_leaf_children_of_flat_group_follow_studies_order(
+    studies: StudiesSetup,
+) -> None:
+    assert _leaf_ids(studies.ds1) == ["study_1", "study_2"]
+
+
+def test_leaf_children_of_nested_group_are_depth_first(
+    outer: GenotypeDataGroup,
+) -> None:
+    assert _leaf_ids(outer) == ["study_1", "study_2", "study_3"]
+
+
+def test_leaf_children_drop_leaf_after_group_that_holds_it(
+    overlap: GenotypeDataGroup,
+) -> None:
+    assert _leaf_ids(overlap) == ["study_1", "study_2", "study_3"]
+
+
+def test_leaf_children_drop_group_leaf_seen_before_group(
+    studies: StudiesSetup,
+) -> None:
+    group = setup_dataset(
+        "leaf_first", studies.gpf_instance, studies.study2, studies.ds1)
+
+    assert _leaf_ids(group) == ["study_2", "study_1"]
+
+
+def test_leaf_children_drop_repeated_leaf(
+    repeated: GenotypeDataGroup,
+) -> None:
+    assert _leaf_ids(repeated) == ["study_1", "study_2"]
+
+
+def test_leaf_children_add_repeated_group_one_time(
+    studies: StudiesSetup,
+) -> None:
+    group = setup_dataset(
+        "group_twice", studies.gpf_instance, studies.ds1, studies.ds1)
+
+    assert _leaf_ids(group) == ["study_1", "study_2"]
+
+
+def test_leaf_children_of_group_of_one_study(
+    studies: StudiesSetup,
+) -> None:
+    group = setup_dataset("single", studies.gpf_instance, studies.study3)
+
+    assert _leaf_ids(group) == ["study_3"]
+
+
+def test_leaf_children_of_three_levels_hold_deepest_leaves(
+    studies: StudiesSetup,
+    outer: GenotypeDataGroup,
+) -> None:
+    top = setup_dataset("top", studies.gpf_instance, outer)
+
+    assert _leaf_ids(top) == ["study_1", "study_2", "study_3"]
+
+
+def test_leaf_children_return_new_list_of_same_objects(
+    studies: StudiesSetup,
+) -> None:
+    first = studies.ds1.get_leaf_children()
+    second = studies.ds1.get_leaf_children()
+
+    assert first is not second
+    assert first[0] is studies.study1
+    assert second[0] is studies.study1

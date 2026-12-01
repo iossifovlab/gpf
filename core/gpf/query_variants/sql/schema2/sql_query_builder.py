@@ -1026,7 +1026,102 @@ class SqlQueryBuilder(QueryBuilderBase):
                         pedigree_tags = pedigree_tags.and_(comparison)
         return pedigree_tags
 
-    def family_query(  # pylint: disable=too-many-branches
+    def _family_attribute_filters(
+        self,
+        query: Select, *,
+        inheritance: str | Sequence[str] | None,
+        roles: str | None,
+        sexes: str | None,
+        affected_statuses: str | None,
+    ) -> Select:
+        """Add the roles, inheritance, sexes and statuses filters."""
+        if roles is not None:
+            query = query.where(self.roles(roles))
+        if inheritance is not None:
+            query = query.where(self.inheritance(inheritance))
+        if sexes is not None:
+            query = query.where(self.sexes(sexes))
+        if affected_statuses is not None:
+            query = query.where(self.statuses(affected_statuses))
+        return query
+
+    def _resolve_family_and_person_ids(
+        self,
+        family_ids: Sequence[str] | None,
+        person_ids: Sequence[str] | None,
+    ) -> tuple[Sequence[str] | None, Sequence[str] | None]:
+        """Restrict the family IDs to the families of the known persons."""
+        if person_ids is None:
+            return family_ids, person_ids
+        persons = self.families.persons_by_person_id
+        person_ids = [pid for pid in person_ids if pid in persons]
+        fids = {persons[pid][0].family_id for pid in person_ids}
+        if family_ids is not None:
+            fids &= set(family_ids)
+        return list(fids), person_ids
+
+    @staticmethod
+    def _tags_ctes(
+        pedigree_table: Table,
+        pedigree_tags: Expression,
+    ) -> list[tuple[str, Select]]:
+        """Build the CTEs that keep the families with matching tags."""
+        tagged_families_query = exp.select("family_id").from_(
+            pedigree_table,
+        ).where(
+            pedigree_tags,
+        )
+        filtered_by_tags_query = exp.select(
+            "family_base.*",
+        ).from_("family_base").join(
+            "tagged",
+            on=(
+                column("family_id", "family_base").eq(
+                    column("family_id", "tagged"),
+                )
+            ),
+        )
+        return [
+            ("tagged", tagged_families_query),
+            ("filtered_by_tags", filtered_by_tags_query),
+        ]
+
+    @staticmethod
+    def _person_ctes(
+        person_ids: Sequence[str],
+        base_table: str,
+    ) -> list[tuple[str, Select]]:
+        """Build the CTEs that keep the alleles of the selected persons."""
+        family_members = cast(Select, parse_one(
+            "select *, unnest(fa.allele_in_members) as aim "  # ruff: ignore[hardcoded-sql-expression]
+            f"from {base_table} as fa",
+        ))
+        filtered_members = exp.select(
+            "*",
+        ).from_(
+            "family_members as fa",
+        ).where(
+            SqlQueryBuilder.person_ids(person_ids),
+        )
+        return [
+            ("family_members", family_members),
+            ("filtered_members", filtered_members),
+        ]
+
+    @staticmethod
+    def _family_ctes_query(
+        ctes: list[tuple[str, Select]],
+    ) -> Select:
+        """Build the family query from its CTEs."""
+        if len(ctes) == 1:
+            return ctes[0][1]
+        ctes[-1] = ("family", ctes[-1][1])
+        query = Select()
+        for name, cte_query in ctes:
+            query = SqlQueryBuilder._append_cte(query, cte_query, name)
+        return query.select("*").from_("family")
+
+    def family_query(
         self, *,
         family_ids: Sequence[str] | None = None,
         person_ids: Sequence[str] | None = None,
@@ -1040,93 +1135,32 @@ class SqlQueryBuilder(QueryBuilderBase):
         if tags_query is None:
             tags_query = TagsQuery()
 
-        query = self.family_base()
-        if roles is not None:
-            clause = self.roles(roles)
-            query = query.where(clause)
-
-        if inheritance is not None:
-            clause = self.inheritance(inheritance)
-            query = query.where(clause)
-        if sexes is not None:
-            clause = self.sexes(sexes)
-            query = query.where(clause)
-        if affected_statuses is not None:
-            clause = self.statuses(affected_statuses)
-            query = query.where(clause)
+        query = self._family_attribute_filters(
+            self.family_base(),
+            inheritance=inheritance,
+            roles=roles,
+            sexes=sexes,
+            affected_statuses=affected_statuses,
+        )
 
         if family_ids is not None or person_ids is not None:
-            if person_ids is not None:
-                person_ids = [
-                    pid for pid in person_ids
-                    if pid in self.families.persons_by_person_id
-                ]
-                fids = {
-                    self.families.persons_by_person_id[pid][0].family_id
-                    for pid in person_ids
-                }
-                if family_ids is not None:
-                    fids &= set(family_ids)
-                family_ids = list(fids)
+            family_ids, person_ids = self._resolve_family_and_person_ids(
+                family_ids, person_ids)
             assert family_ids is not None
-            clause = self.family_ids(family_ids)
-            query = query.where(clause)
+            query = query.where(self.family_ids(family_ids))
 
         pedigree_table = table_("pedigree_table", alias="ped")
         pedigree_tags = self.resolve_tags(tags_query, pedigree_table)
 
         base_table = "family_base"
-        ctes = [["family_base", query]]
+        ctes: list[tuple[str, Select]] = [("family_base", query)]
         if pedigree_tags is not None:
-            tagged_families_query = exp.select("family_id").from_(
-                pedigree_table,
-            ).where(
-                pedigree_tags,
-            )
-            filtered_by_tags_query = exp.select(
-                f"{base_table}.*",
-            ).from_("family_base").join(
-                "tagged",
-                on=(
-                    column("family_id", "family_base").eq(
-                        column("family_id", "tagged"),
-                    )
-                ),
-            )
-            ctes.extend([
-                ["tagged", tagged_families_query],
-                ["filtered_by_tags", filtered_by_tags_query],
-            ])
+            ctes.extend(self._tags_ctes(pedigree_table, pedigree_tags))
             base_table = "filtered_by_tags"
         if person_ids is not None:
-            family_members = parse_one(
-                "select *, unnest(fa.allele_in_members) as aim "  # ruff: ignore[hardcoded-sql-expression]
-                f"from {base_table} as fa",
-            )
-            family_query = exp.select(
-                "*",
-            ).from_(
-                "family_members as fa",
-            ).where(
-                SqlQueryBuilder.person_ids(person_ids),
-            )
+            ctes.extend(self._person_ctes(person_ids, base_table))
 
-            ctes.extend([
-                ["family_members", family_members],
-                ["filtered_members", family_query],
-            ])
-
-            base_table = "filtered_members"
-
-        if len(ctes) > 1:
-            ctes[-1][0] = "family"
-            query = Select()
-            for cte in ctes:
-                query = self._append_cte(
-                    query, cast(Select, cte[1]), cast(str, cte[0]))
-            query = query.select("*").from_("family")
-
-        return query
+        return self._family_ctes_query(ctes)
 
     @staticmethod
     def _heuristic_bins(

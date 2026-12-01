@@ -289,85 +289,125 @@ class VariantsParquetWriter(AbstractContextManager):
             if is_all_reference_genotype(fv.gt) and \
                     not self.include_reference:
                 continue
-            fv.summary_index = summary_index
-            fv.family_index = family_index
-
-            allele_indexes = set()
-            for fa in fv.alleles:
-                assert fa.allele_index not in allele_indexes
-                allele_indexes.add(fa.allele_index)
-
-                extra_atts = {
-                        "bucket_index": self.bucket_index,
-                        "family_index": family_index,
-                        "sj_index": sj_base_index + fa.allele_index,
-                    }
-                fa.update_attributes(extra_atts)
+            self._set_family_variant_indexes(
+                fv, summary_index, family_index, sj_base_index)
 
             family_variant_blob = \
                 self.blob_serializer.serialize_family(fv)
 
-            denovo_reference = any(
-                i == Inheritance.denovo
-                for i in cast(
-                    FamilyAllele, fv.ref_allele).inheritance_in_members)
+            family_alleles, extra_count = self._select_family_alleles(fv)
+            num_fam_alleles_written += extra_count
 
-            family_alleles = []
-            if is_unknown_genotype(fv.gt) or \
-                    is_all_reference_genotype(fv.gt):
-                assert fv.ref_allele.allele_index == 0
-                family_alleles.append(fv.ref_allele)
-                num_fam_alleles_written += 1
-            elif self.include_reference or denovo_reference:
-                family_alleles.append(fv.ref_allele)
-
-            family_alleles.extend(fv.alt_alleles)
-
-            for aa in family_alleles:
-                fa = cast(FamilyAllele, aa)
-                seen_in_status[fa.allele_index] = functools.reduce(
-                        lambda t, s: t | s.value,
-                        filter(None, fa.allele_in_statuses),
-                        seen_in_status[fa.allele_index])
-                inheritance = list(
-                        filter(
-                            lambda v: v not in {
-                                None,
-                                Inheritance.unknown, Inheritance.missing},
-                            fa.inheritance_in_members))
-
-                sad = any(
-                        i == Inheritance.denovo
-                        for i in inheritance)
-
-                seen_as_denovo[fa.allele_index] = \
-                    sad or seen_as_denovo[fa.allele_index]
-
-                family_bin_writer = self._get_bin_writer_family(
-                    fa, seen_as_denovo=sad)
-                assert isinstance(
-                    family_bin_writer.serializer,
-                    FamilyAlleleParquetSerializer)
-
-                family_bin_writer.append_allele(
-                    fa, family_variant_blob)
-
-                family_variants_count[fa.allele_index] += 1
+            for fa in family_alleles:
+                self._write_family_allele(
+                    fa, family_variant_blob,
+                    seen_in_status, seen_as_denovo, family_variants_count)
                 num_fam_alleles_written += 1
 
         # don't store summary alleles withouth family ones
         if num_fam_alleles_written > 0:
-            summary_variant.summary_index = summary_index
-            summary_variant.ref_allele.update_attributes(
-                    {"bucket_index": self.bucket_index})
-            summary_variant.update_attributes({
-                    "seen_in_status": seen_in_status[1:],
-                    "seen_as_denovo": seen_as_denovo[1:],
-                    "family_variants_count": family_variants_count[1:],
-                    "family_alleles_count": family_variants_count[1:],
-                    "bucket_index": [self.bucket_index],
-                })
+            self._update_summary_variant(
+                summary_variant, summary_index,
+                seen_in_status, seen_as_denovo, family_variants_count)
         return family_index, num_fam_alleles_written
+
+    def _set_family_variant_indexes(
+        self, fv: FamilyVariant,
+        summary_index: int,
+        family_index: int,
+        sj_base_index: int,
+    ) -> None:
+        fv.summary_index = summary_index
+        fv.family_index = family_index
+
+        allele_indexes = set()
+        for fa in fv.alleles:
+            assert fa.allele_index not in allele_indexes
+            allele_indexes.add(fa.allele_index)
+
+            fa.update_attributes({
+                "bucket_index": self.bucket_index,
+                "family_index": family_index,
+                "sj_index": sj_base_index + fa.allele_index,
+            })
+
+    def _select_family_alleles(
+        self, fv: FamilyVariant,
+    ) -> tuple[list[FamilyAllele], int]:
+        """Select the family alleles to write and the extra allele count."""
+        assert fv.gt is not None
+        ref_allele = cast(FamilyAllele, fv.ref_allele)
+        denovo_reference = any(
+            i == Inheritance.denovo
+            for i in ref_allele.inheritance_in_members)
+
+        family_alleles: list[FamilyAllele] = []
+        extra_count = 0
+        if is_unknown_genotype(fv.gt) or \
+                is_all_reference_genotype(fv.gt):
+            assert ref_allele.allele_index == 0
+            family_alleles.append(ref_allele)
+            extra_count = 1
+        elif self.include_reference or denovo_reference:
+            family_alleles.append(ref_allele)
+
+        family_alleles.extend(
+            cast(list[FamilyAllele], fv.alt_alleles))
+        return family_alleles, extra_count
+
+    def _write_family_allele(
+        self, fa: FamilyAllele,
+        family_variant_blob: bytes,
+        seen_in_status: list[int],
+        seen_as_denovo: list[bool],
+        family_variants_count: list[int],
+    ) -> None:
+        seen_in_status[fa.allele_index] = functools.reduce(
+                lambda t, s: t | s.value,
+                filter(None, fa.allele_in_statuses),
+                seen_in_status[fa.allele_index])
+        inheritance = list(
+                filter(
+                    lambda v: v not in {
+                        None,
+                        Inheritance.unknown, Inheritance.missing},
+                    fa.inheritance_in_members))
+
+        sad = any(
+                i == Inheritance.denovo
+                for i in inheritance)
+
+        seen_as_denovo[fa.allele_index] = \
+            sad or seen_as_denovo[fa.allele_index]
+
+        family_bin_writer = self._get_bin_writer_family(
+            fa, seen_as_denovo=sad)
+        assert isinstance(
+            family_bin_writer.serializer,
+            FamilyAlleleParquetSerializer)
+
+        family_bin_writer.append_allele(
+            fa, family_variant_blob)
+
+        family_variants_count[fa.allele_index] += 1
+
+    def _update_summary_variant(
+        self, summary_variant: SummaryVariant,
+        summary_index: int,
+        seen_in_status: list[int],
+        seen_as_denovo: list[bool],
+        family_variants_count: list[int],
+    ) -> None:
+        summary_variant.summary_index = summary_index
+        summary_variant.ref_allele.update_attributes(
+                {"bucket_index": self.bucket_index})
+        summary_variant.update_attributes({
+                "seen_in_status": seen_in_status[1:],
+                "seen_as_denovo": seen_as_denovo[1:],
+                "family_variants_count": family_variants_count[1:],
+                "family_alleles_count": family_variants_count[1:],
+                "bucket_index": [self.bucket_index],
+            })
 
     def close(self) -> None:
         for bin_writer in self.data_writers.values():

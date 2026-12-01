@@ -673,62 +673,79 @@ def collect_instruments(
 
     all_instruments: dict[str, ImportInstrument] = {}
 
-    def handle_path(raw_path: str) -> None:
-        path = Path(import_config.input_dir, raw_path)
-        matched_paths: list[Path] = []
-        if "*" in raw_path:
-            matched_paths.extend(
-                Path(res).absolute()
-                for res in glob.glob(str(path), recursive=True))
-        elif path.is_file():
-            matched_paths.append(path.absolute())
-        elif path.is_dir():
-            for root, _, filenames in os.walk(path):
-                matched_paths.extend(Path(root, filename).absolute()
-                                     for filename in filenames)
-
-        matched_paths = list(
-            filter(lambda m: m.suffixes[0] in (".csv", ".txt"), matched_paths))
-
-        for match in matched_paths:
-            logger.debug("instrument matched: %s", match.name)
-            instrument_name = match.name.split(".")[0]
-            if instrument_name not in all_instruments:
-                all_instruments[instrument_name] = ImportInstrument(
-                    [],
-                    instrument_name,
-                    import_config.delimiter,
-                    import_config.person_column,
-                )
-            all_instruments[instrument_name].files.append(match)
-
-    def handle_conf(conf: InstrumentConfig) -> None:
-        path = Path(import_config.input_dir, conf.path).absolute()
-        instrument = conf.instrument \
-            if conf.instrument is not None \
-            else path.name.split(".")[0]
-        delimiter = conf.delimiter \
-            if conf.delimiter is not None \
-            else import_config.delimiter
-        person_column = conf.person_column \
-            if conf.person_column is not None \
-            else import_config.person_column
-        if conf.instrument not in all_instruments:
-            all_instruments[instrument] = ImportInstrument(
-                [], instrument, delimiter, person_column,
-            )
-        all_instruments[instrument].files.append(path)
-
     for config in import_config.instrument_files:
         if isinstance(config, str):
-            handle_path(config)
+            handle_path(import_config, config, all_instruments)
         elif isinstance(config, InstrumentConfig):
-            handle_conf(config)
+            handle_conf(import_config, config, all_instruments)
         else:
             raise TypeError(f"Encountered invalid type while processing"
                             f"instrument configurations - {type(config)}")
 
     return list(all_instruments.values())
+
+
+def _match_instrument_paths(path: Path, raw_path: str) -> list[Path]:
+    """Return the absolute paths that a raw instrument path matches."""
+    matched_paths: list[Path] = []
+    if "*" in raw_path:
+        matched_paths.extend(
+            Path(res).absolute()
+            for res in glob.glob(str(path), recursive=True))
+    elif path.is_file():
+        matched_paths.append(path.absolute())
+    elif path.is_dir():
+        for root, _, filenames in os.walk(path):
+            matched_paths.extend(Path(root, filename).absolute()
+                                 for filename in filenames)
+    return matched_paths
+
+
+def handle_path(
+    import_config: PhenoImportConfig,
+    raw_path: str,
+    all_instruments: dict[str, ImportInstrument],
+) -> None:
+    """Add the instrument files that a raw path matches."""
+    path = Path(import_config.input_dir, raw_path)
+    matched_paths = list(
+        filter(lambda m: m.suffixes[0] in (".csv", ".txt"),
+               _match_instrument_paths(path, raw_path)))
+
+    for match in matched_paths:
+        logger.debug("instrument matched: %s", match.name)
+        instrument_name = match.name.split(".")[0]
+        if instrument_name not in all_instruments:
+            all_instruments[instrument_name] = ImportInstrument(
+                [],
+                instrument_name,
+                import_config.delimiter,
+                import_config.person_column,
+            )
+        all_instruments[instrument_name].files.append(match)
+
+
+def handle_conf(
+    import_config: PhenoImportConfig,
+    conf: InstrumentConfig,
+    all_instruments: dict[str, ImportInstrument],
+) -> None:
+    """Add the instrument file of an instrument configuration."""
+    path = Path(import_config.input_dir, conf.path).absolute()
+    instrument = conf.instrument \
+        if conf.instrument is not None \
+        else path.name.split(".")[0]
+    delimiter = conf.delimiter \
+        if conf.delimiter is not None \
+        else import_config.delimiter
+    person_column = conf.person_column \
+        if conf.person_column is not None \
+        else import_config.person_column
+    if conf.instrument not in all_instruments:
+        all_instruments[instrument] = ImportInstrument(
+            [], instrument, delimiter, person_column,
+        )
+    all_instruments[instrument].files.append(path)
 
 
 def _transform_value(val: str | bool) -> str | None:  # ruff: ignore[boolean-type-hint-positional-argument]
@@ -1372,63 +1389,65 @@ def merge_histogram_configs(
     measure_report: MeasureReport,
 ) -> HistogramConfig | None:
     """Merge configs by order of specificity"""
-    histogram_config: HistogramConfig | None
-    if measure_report.inference_report.histogram_type is \
-            NumberHistogram:
-        histogram_config = NumberHistogramConfig.default_config(None)
-
-        if histogram_configs is None:
-            return None
-
-        configs_dict = histogram_configs.number_config
-    elif measure_report.inference_report.histogram_type is \
-            CategoricalHistogram:
-        histogram_config = CategoricalHistogramConfig.default_config()
-
-        if histogram_configs is None:
-            return None
-
-        configs_dict = histogram_configs.categorical_config
-    else:
+    selected = _select_histogram_configs(histogram_configs, measure_report)
+    if selected is None:
         return None
+    histogram_config, configs_dict = selected
 
-    instrument_name = measure_report.instrument_name
-    measure_name = measure_report.measure_name
-    current_config = None
-
-    if "*.*" in configs_dict:
-        update_config = configs_dict["*.*"]
-        if current_config is None:
-            current_config = histogram_config.to_dict()
-        current_config.update(update_config)
-
-    if f"{instrument_name}.*" in configs_dict:
-        update_config = configs_dict[f"{instrument_name}.*"]
-        if current_config is None:
-            current_config = histogram_config.to_dict()
-        current_config.update(update_config)
-
-    if f"*.{measure_name}" in configs_dict:
-        update_config = configs_dict[f"*.{measure_name}"]
-        if current_config is None:
-            current_config = histogram_config.to_dict()
-        current_config.update(update_config)
-
-    if f"{instrument_name}.{measure_name}" in configs_dict:
-        update_config = configs_dict[
-            f"{instrument_name}.{measure_name}"
-        ]
-        if current_config is None:
-            current_config = histogram_config.to_dict()
-        current_config.update(update_config)
-
+    current_config = _apply_histogram_config_keys(
+        histogram_config, configs_dict, measure_report)
     if current_config is None:
-        return current_config
+        return None
 
     if measure_report.inference_report.histogram_type is \
             NumberHistogram:
         return NumberHistogramConfig.from_dict(current_config)
     return CategoricalHistogramConfig.from_dict(current_config)
+
+
+def _select_histogram_configs(
+    histogram_configs: MeasureHistogramConfigs | None,
+    measure_report: MeasureReport,
+) -> tuple[HistogramConfig, dict[str, Any]] | None:
+    """Pick the default config and the config entries of a histogram type."""
+    if histogram_configs is None:
+        return None
+    histogram_type = measure_report.inference_report.histogram_type
+    if histogram_type is NumberHistogram:
+        return (
+            NumberHistogramConfig.default_config(None),
+            histogram_configs.number_config,
+        )
+    if histogram_type is CategoricalHistogram:
+        return (
+            CategoricalHistogramConfig.default_config(),
+            histogram_configs.categorical_config,
+        )
+    return None
+
+
+def _apply_histogram_config_keys(
+    histogram_config: HistogramConfig,
+    configs_dict: dict[str, Any],
+    measure_report: MeasureReport,
+) -> dict[str, Any] | None:
+    """Apply the matching config entries from least to most specific."""
+    instrument_name = measure_report.instrument_name
+    measure_name = measure_report.measure_name
+    keys = (
+        "*.*",
+        f"{instrument_name}.*",
+        f"*.{measure_name}",
+        f"{instrument_name}.{measure_name}",
+    )
+    current_config: dict[str, Any] | None = None
+    for key in keys:
+        if key not in configs_dict:
+            continue
+        if current_config is None:
+            current_config = histogram_config.to_dict()
+        current_config.update(configs_dict[key])
+    return current_config
 
 
 def create_import_tasks(

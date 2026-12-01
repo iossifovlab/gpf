@@ -266,11 +266,6 @@ class PhenoBrowser:
         order_by: str | None = None,
     ) -> tuple[expressions.Select, list[expressions.Alias]]:
         """Find measures by keyword search."""
-
-        joined_tables = {}
-        regression_ids = self.regression_ids
-        reg_cols = []
-
         columns = [
             column("measure_id", self.variable_browser.alias_or_name),
             column("instrument_name", self.variable_browser.alias_or_name),
@@ -284,50 +279,79 @@ class PhenoBrowser:
         ]
 
         query = select(*columns).from_(self.variable_browser)
+        query = self._select_descriptions(query)
+        query, reg_cols = self._join_regressions(query, self.regression_ids)
+        query = query.distinct()
+
+        if keyword:
+            query = self._measures_query_by_keyword(
+                query, keyword, instrument_name,
+            )
+
+        if instrument_name:
+            query = query.where(
+                f"variable_browser.instrument_name = '{instrument_name}'",
+            )
+
+        return self._order_measures_query(query, sort_by, order_by), reg_cols
+
+    def _select_descriptions(
+        self, query: expressions.Select,
+    ) -> expressions.Select:
+        """Select the instrument and measure descriptions."""
+        if self.is_legacy:
+            query = query.select(alias_(Null(), "instrument_description"))
+            return query.select(alias_(Null(), "description"))
 
         variable_browser_instrument_name_col = column(
             "instrument_name", self.variable_browser.alias_or_name)
         variable_browser_measure_id_col = column(
-                "measure_id", self.variable_browser.alias_or_name)
+            "measure_id", self.variable_browser.alias_or_name)
 
-        if not self.is_legacy:
-            instrument_descriptions_instrument_name_col = column(
-                "instrument_name", self.instrument_descriptions.alias_or_name)
-            instrument_descriptions_description_col = column(
-                "description", self.instrument_descriptions.alias_or_name)
+        instrument_descriptions_instrument_name_col = column(
+            "instrument_name", self.instrument_descriptions.alias_or_name)
+        instrument_descriptions_description_col = column(
+            "description", self.instrument_descriptions.alias_or_name)
 
-            query = query.join(
-                    self.instrument_descriptions,
-                    on=sqlglot.condition(
-                        variable_browser_instrument_name_col.eq(
-                            instrument_descriptions_instrument_name_col,
-                        ),
-                    ),
-                    join_type="LEFT OUTER",
-                )
-            query = query.select(
-                instrument_descriptions_description_col.as_(
-                    "instrument_description",
-                ))
+        query = query.join(
+            self.instrument_descriptions,
+            on=sqlglot.condition(
+                variable_browser_instrument_name_col.eq(
+                    instrument_descriptions_instrument_name_col,
+                ),
+            ),
+            join_type="LEFT OUTER",
+        )
+        query = query.select(
+            instrument_descriptions_description_col.as_(
+                "instrument_description",
+            ))
 
-            measure_descriptions_measure_id_col = column(
-                "measure_id", self.measure_descriptions.alias_or_name)
-            measure_descriptions_description_col = column(
-                "description", self.measure_descriptions.alias_or_name)
+        measure_descriptions_measure_id_col = column(
+            "measure_id", self.measure_descriptions.alias_or_name)
+        measure_descriptions_description_col = column(
+            "description", self.measure_descriptions.alias_or_name)
 
-            query = query.join(
-                    self.measure_descriptions,
-                    on=sqlglot.condition(
-                        variable_browser_measure_id_col.eq(
-                            measure_descriptions_measure_id_col,
-                        ),
-                    ),
-                    join_type="LEFT OUTER",
-                )
-            query = query.select(measure_descriptions_description_col)
-        else:
-            query = query.select(alias_(Null(), "instrument_description"))
-            query = query.select(alias_(Null(), "description"))
+        query = query.join(
+            self.measure_descriptions,
+            on=sqlglot.condition(
+                variable_browser_measure_id_col.eq(
+                    measure_descriptions_measure_id_col,
+                ),
+            ),
+            join_type="LEFT OUTER",
+        )
+        return query.select(measure_descriptions_description_col)
+
+    def _join_regressions(
+        self,
+        query: expressions.Select,
+        regression_ids: list[str],
+    ) -> tuple[expressions.Select, list[expressions.Alias]]:
+        """Join the regression values of each regression ID."""
+        variable_browser_measure_id_col = column(
+            "measure_id", self.variable_browser.alias_or_name)
+        reg_cols: list[expressions.Alias] = []
 
         for regression_id in regression_ids:
             reg_table = self.regression_values.as_(regression_id)
@@ -341,7 +365,6 @@ class PhenoBrowser:
                 ),
                 join_type="LEFT OUTER",
             )
-            joined_tables[regression_id] = reg_table
             cols = [
                 column(
                     "figure_regression", table=reg_table.alias_or_name,
@@ -360,54 +383,39 @@ class PhenoBrowser:
             reg_cols.extend(cols)
             query = query.select(*cols)
 
-        query = query.distinct()
+        return query, reg_cols
 
-        if keyword:
-            query = self._measures_query_by_keyword(
-                query, keyword, instrument_name,
-            )
+    def _sort_column(self, sort_by: str) -> expressions.Column:
+        """Pick the column that a measures query sorts by."""
+        match sort_by:
+            case "instrument":
+                return column(
+                    "measure_id", self.variable_browser.alias_or_name)
+            case "measure":
+                return column(
+                    "measure_name", self.variable_browser.alias_or_name)
+            case "measure_type":
+                return column(
+                    "measure_type", self.variable_browser.alias_or_name)
+        regression = sort_by.split(".")
+        if len(regression) != 2 or regression[1] not in ("male", "female"):
+            raise ValueError(f"{sort_by} is an invalid sort column")
+        regression_id, sex = regression
+        return column(f"{regression_id}_pvalue_regression_{sex}")
 
-        if instrument_name:
-            query = query.where(
-                f"variable_browser.instrument_name = '{instrument_name}'",
-            )
-        if sort_by:
-            column_to_sort: Any
-            match sort_by:
-                case "instrument":
-                    column_to_sort = column(
-                        "measure_id", self.variable_browser.alias_or_name)
-                case "measure":
-                    column_to_sort = column(
-                        "measure_name", self.variable_browser.alias_or_name)
-                case "measure_type":
-                    column_to_sort = column(
-                        "measure_type", self.variable_browser.alias_or_name)
-                case _:
-                    regression = sort_by.split(".")
-                    if len(regression) != 2:
-                        raise ValueError(
-                            f"{sort_by} is an invalid sort column",
-                        )
-                    regression_id, sex = regression
-
-                    if sex not in ("male", "female"):
-                        raise ValueError(
-                            f"{sort_by} is an invalid sort column",
-                        )
-                    column_to_sort = column(
-                        f"{regression_id}_pvalue_regression_{sex}",
-                    )
-            if order_by == "desc":
-                query = query.order_by(f"{column_to_sort} DESC")
-            else:
-                query = query.order_by(f"{column_to_sort} ASC")
-        else:
-            query = query.order_by(
+    def _order_measures_query(
+        self,
+        query: expressions.Select,
+        sort_by: str | None,
+        order_by: str | None,
+    ) -> expressions.Select:
+        """Add the order clause of a measures query."""
+        if not sort_by:
+            return query.order_by(
                 "variable_browser.measure_id ASC",
             )
-
-        return query, reg_cols
+        direction = "DESC" if order_by == "desc" else "ASC"
+        return query.order_by(f"{self._sort_column(sort_by)} {direction}")
 
     def _build_measures_count_query(
         self,

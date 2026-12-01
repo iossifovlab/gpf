@@ -1,6 +1,7 @@
 import enum
 import itertools
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from typing import Any, cast
 
 import numpy as np
@@ -114,11 +115,7 @@ def determine_histogram_type(
 ) -> type[Histogram]:
     """Given an inference report and a configuration, return histogram type."""
     if config.histogram_type is not None:
-        if config.histogram_type == "number":
-            return NumberHistogram
-        if config.histogram_type == "categorical":
-            return CategoricalHistogram
-        return NullHistogram
+        return _forced_histogram_type(config.histogram_type)
 
     if (
         config.min_individuals is not None and
@@ -126,20 +123,42 @@ def determine_histogram_type(
     ):
         return NullHistogram
 
-    is_numeric = report.value_type is not str
+    if report.value_type is not str:
+        return _numeric_histogram_type(report, config)
+    return _categorical_histogram_type(report, config)
 
-    if is_numeric:
-        if (
-            config.continuous.min_rank is not None and
-            report.count_unique_values >= config.continuous.min_rank
-        ):
-            return NumberHistogram
-        if (
-            config.ordinal.min_rank is not None and
-            report.count_unique_values >= config.ordinal.min_rank
-        ):
-            return CategoricalHistogram
-    elif (
+
+def _forced_histogram_type(histogram_type: str) -> type[Histogram]:
+    """Map a forced histogram type name to a histogram type."""
+    if histogram_type == "number":
+        return NumberHistogram
+    if histogram_type == "categorical":
+        return CategoricalHistogram
+    return NullHistogram
+
+
+def _numeric_histogram_type(
+    report: InferenceReport, config: InferenceConfig,
+) -> type[Histogram]:
+    """Pick the histogram type of a numeric report by its rank."""
+    if (
+        config.continuous.min_rank is not None and
+        report.count_unique_values >= config.continuous.min_rank
+    ):
+        return NumberHistogram
+    if (
+        config.ordinal.min_rank is not None and
+        report.count_unique_values >= config.ordinal.min_rank
+    ):
+        return CategoricalHistogram
+    return NullHistogram
+
+
+def _categorical_histogram_type(
+    report: InferenceReport, config: InferenceConfig,
+) -> type[Histogram]:
+    """Pick the histogram type of a string report by its rank."""
+    if (
         report.count_unique_values is not None
         and config.categorical.min_rank is not None
         and config.categorical.max_rank is not None
@@ -147,7 +166,6 @@ def determine_histogram_type(
         and report.count_unique_values <= config.categorical.max_rank
     ):
         return CategoricalHistogram
-
     return NullHistogram
 
 
@@ -164,55 +182,16 @@ def inference_reference_impl(
     """Infer value and histogram type for a list of values."""
     if config.value_type is not None:
         return force_type_inference(values, config)
-    current_value_type: type[int] | type[float] = int
-    unique_values: set[str] = set()
-    numeric_values: list[int | float | None] = []
-    unique_numeric_values = set()
-    min_value: int | float | None = None
-    max_value: int | float | None = None
+
+    scan = _scan_values(values)
+    min_value = scan.min_value
+    max_value = scan.max_value
     count_total = len(values)
-    numeric_count = 0
-    none_count = 0
+    none_count = scan.none_count
 
-    for val in values:
-        num_value: int | float | None = None
-        if val is None:
-            none_count += 1
-            numeric_values.append(None)
-            continue
-        unique_values.add(val)
-        try:
-            num_value = current_value_type(val)
-            numeric_values.append(num_value)
-            numeric_count += 1
-            unique_numeric_values.add(num_value)
-            if min_value is None or min_value > num_value:
-                min_value = num_value
-            if max_value is None or max_value < num_value:
-                max_value = num_value
-        except ValueError:
-            if current_value_type is int:
-                to_float = convert_to_float(val)
-                if to_float is not None:
-                    current_value_type = float
-                    numeric_values = list(
-                        map(convert_to_float, numeric_values),
-                    )
-                    numeric_values.append(to_float)
-                    numeric_count += 1
-                    unique_numeric_values.add(to_float)
-                    if min_value is None or min_value > to_float:
-                        min_value = to_float
-                    if max_value is None or max_value < to_float:
-                        max_value = to_float
-                    continue
-                numeric_values.append(None)
-            else:
-                numeric_values.append(None)
-
-    value_type: type[int] | type[float] | type[str] = current_value_type
+    value_type: type[int] | type[float] | type[str] = scan.value_type
     total_with_values = count_total - none_count
-    non_numeric_count = total_with_values - numeric_count
+    non_numeric_count = total_with_values - scan.numeric_count
 
     if total_with_values == 0:
         non_numeric = 0.0
@@ -229,19 +208,14 @@ def inference_reference_impl(
         value_type = str
         min_value = None
         max_value = None
-        domain_values = list(itertools.islice(
-            [v for v in sorted(unique_values) if v.strip() != ""],
-            0,
-            20,
-        ))
-        values_domain = ", ".join(sorted(domain_values))
-        count_unique_values = len(unique_values)
+        values_domain = _str_values_domain(scan.unique_values)
+        count_unique_values = len(scan.unique_values)
         transformed_values = values
     else:
         none_count = non_numeric_count
         values_domain = f"{min_value}, {max_value}"
-        count_unique_values = len(unique_numeric_values)
-        transformed_values = numeric_values
+        count_unique_values = len(scan.unique_numeric_values)
+        transformed_values = scan.numeric_values
 
     report = InferenceReport.model_validate({
         "value_type": value_type,
@@ -257,6 +231,80 @@ def inference_reference_impl(
     })
 
     return transformed_values, report
+
+
+@dataclass
+class _ValuesScan:
+    """The state of the scan of a list of values for numbers."""
+
+    value_type: type[int] | type[float] = int
+    numeric_values: list[int | float | None] = field(default_factory=list)
+    unique_values: set[str] = field(default_factory=set)
+    unique_numeric_values: set[int | float] = field(default_factory=set)
+    min_value: int | float | None = None
+    max_value: int | float | None = None
+    numeric_count: int = 0
+    none_count: int = 0
+
+    def add_number(self, value: int | float) -> None:
+        """Add one converted number to the scan."""
+        self.numeric_values.append(value)
+        self.numeric_count += 1
+        self.unique_numeric_values.add(value)
+        self.min_value, self.max_value = _update_min_max(
+            self.min_value, self.max_value, value)
+
+    def switch_to_float(self, value: str) -> float | None:
+        """Convert a value that is not an int, and switch to float."""
+        if self.value_type is not int:
+            return None
+        to_float = convert_to_float(value)
+        if to_float is not None:
+            self.value_type = float
+            self.numeric_values = list(
+                map(convert_to_float, self.numeric_values),
+            )
+        return to_float
+
+
+def _update_min_max(
+    min_value: int | float | None,
+    max_value: int | float | None,
+    value: int | float,
+) -> tuple[int | float | None, int | float | None]:
+    """Update the minimum and the maximum with one number."""
+    if min_value is None or min_value > value:
+        min_value = value
+    if max_value is None or max_value < value:
+        max_value = value
+    return min_value, max_value
+
+
+def _scan_values(values: list[str | None]) -> _ValuesScan:
+    """Convert the values to numbers, starting with the type int."""
+    scan = _ValuesScan()
+    for val in values:
+        if val is None:
+            scan.none_count += 1
+            scan.numeric_values.append(None)
+            continue
+        scan.unique_values.add(val)
+        num_value: int | float | None
+        try:
+            num_value = scan.value_type(val)
+        except ValueError:
+            num_value = scan.switch_to_float(val)
+        if num_value is None:
+            scan.numeric_values.append(None)
+        else:
+            scan.add_number(num_value)
+    return scan
+
+
+def _str_values_domain(unique_values: set[str]) -> str:
+    """Join the first 20 values in string order, without blank values."""
+    non_blank = [v for v in sorted(unique_values) if v.strip() != ""]
+    return ", ".join(non_blank[:20])
 
 
 def force_type_inference(

@@ -429,34 +429,62 @@ def _setup_io_layouts(
     Additionally, carries out any transformations necessary to produce
     the layouts correctly, such as renaming, removing, etc.
     """
-    if not in_place and not output_path:
-        raise ValueError("No output path was provided!")
-
+    output_dir = _resolve_output_dir(
+        input_path, output_path, in_place=in_place)
     input_dir = os.path.abspath(input_path)
-    output_dir = input_dir if in_place\
-        else os.path.abspath(output_path)
 
-    if not in_place:
-        if os.path.exists(output_dir) and not force:
-            logger.warning(
-                "Output path '%s' already exists! "
-                "Some files may be overwritten.", output_dir,
-            )
-        elif os.path.exists(output_dir) and force:
-            _remove_data(output_dir)
-
-    input_layout = backup_schema2_study(input_dir) if in_place \
-        else create_schema2_dataset_layout(input_dir)
+    if in_place:
+        input_layout = backup_schema2_study(input_dir)
+    else:
+        _prepare_existing_output_dir(output_dir, force=force)
+        input_layout = create_schema2_dataset_layout(input_dir)
     output_layout = create_schema2_dataset_layout(output_dir)
 
+    _check_io_layouts(input_layout, output_layout)
+    return input_layout, output_layout
+
+
+def _resolve_output_dir(
+    input_path: str,
+    output_path: str,
+    *,
+    in_place: bool,
+) -> str:
+    """Return the absolute output directory of the tool.
+
+    Reject a missing output path before any call to the file system.
+    """
+    if in_place:
+        return os.path.abspath(input_path)
+    if not output_path:
+        raise ValueError("No output path was provided!")
+    return os.path.abspath(output_path)
+
+
+def _prepare_existing_output_dir(output_dir: str, *, force: bool) -> None:
+    """Warn about or remove the data of an output directory that exists."""
+    if not os.path.exists(output_dir):
+        return
+    if force:
+        _remove_data(output_dir)
+        return
+    logger.warning(
+        "Output path '%s' already exists! "
+        "Some files may be overwritten.", output_dir,
+    )
+
+
+def _check_io_layouts(
+    input_layout: Schema2DatasetLayout,
+    output_layout: Schema2DatasetLayout,
+) -> None:
+    """Raise when the input or the output layout misses a directory."""
     if input_layout.summary is None:
         raise ValueError("Invalid summary dir in input layout!")
     if output_layout.summary is None:
         raise ValueError("Invalid summary dir in output layout!")
     if output_layout.family is None:
         raise ValueError("Invalid family dir in output layout!")
-
-    return input_layout, output_layout
 
 
 def _sync_tasks() -> None:

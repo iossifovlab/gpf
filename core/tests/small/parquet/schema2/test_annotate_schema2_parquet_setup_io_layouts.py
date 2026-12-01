@@ -1,0 +1,412 @@
+# pylint: disable=W0621,C0114,C0116,W0212
+import logging
+import pathlib
+import re
+from unittest.mock import MagicMock
+
+import pytest
+import pytest_mock
+
+from gpf.parquet.schema2 import annotate_schema2_parquet
+from gpf.parquet.schema2.annotate_schema2_parquet import _setup_io_layouts
+from gpf.parquet.schema2.loader import ParquetLoaderException
+from gpf.schema2_storage.schema2_layout import (
+    Schema2DatasetLayout,
+    create_schema2_dataset_layout,
+)
+
+STUDY_DIRS = ("summary", "meta", "family", "pedigree")
+WARNING = "Output path '%s' already exists! Some files may be overwritten."
+
+
+@pytest.fixture
+def workdir(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch,
+) -> pathlib.Path:
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+def _make_dirs(root: pathlib.Path, names: tuple[str, ...]) -> None:
+    root.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        (root / name).mkdir()
+
+
+def _layout(
+    directory: pathlib.Path, *,
+    summary: str | None = "summary",
+    family: str | None = "family",
+) -> Schema2DatasetLayout:
+    return Schema2DatasetLayout(
+        str(directory),
+        str(directory / "pedigree" / "pedigree.parquet"),
+        None if summary is None else str(directory / summary),
+        None if family is None else str(directory / family),
+        str(directory / "meta" / "meta.parquet"),
+    )
+
+
+def _warnings(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+    return [
+        rec for rec in caplog.records
+        if rec.name == "parquet_schema2_annotation"
+        and rec.levelno == logging.WARNING
+    ]
+
+
+def _patch_create(
+    mocker: pytest_mock.MockerFixture,
+    layouts: dict[str, Schema2DatasetLayout],
+) -> MagicMock:
+    def fake(study_dir: str) -> Schema2DatasetLayout:
+        return layouts.get(study_dir, create_schema2_dataset_layout(study_dir))
+
+    return mocker.patch.object(
+        annotate_schema2_parquet, "create_schema2_dataset_layout",
+        side_effect=fake,
+    )
+
+
+# --- The output path ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("output_path", ["", None])
+def test_missing_output_path_raises_before_any_file_system_call(
+    workdir: pathlib.Path,
+    mocker: pytest_mock.MockerFixture,
+    output_path: str | None,
+) -> None:
+    getcwd = mocker.spy(annotate_schema2_parquet.os, "getcwd")
+    exists = mocker.spy(annotate_schema2_parquet.os.path, "exists")
+    create = mocker.spy(annotate_schema2_parquet,
+                        "create_schema2_dataset_layout")
+
+    with pytest.raises(ValueError, match=r"^No output path was provided!$"):
+        _setup_io_layouts("in", output_path)  # type: ignore[arg-type]
+
+    getcwd.assert_not_called()
+    exists.assert_not_called()
+    create.assert_not_called()
+    assert not list(workdir.iterdir())
+
+
+@pytest.mark.parametrize("output_path", ["", None])
+def test_in_place_accepts_a_missing_output_path(
+    workdir: pathlib.Path,
+    mocker: pytest_mock.MockerFixture,
+    output_path: str | None,
+) -> None:
+    mocker.patch.object(
+        annotate_schema2_parquet, "backup_schema2_study",
+        return_value=_layout(workdir / "in"),
+    )
+
+    input_layout, output_layout = _setup_io_layouts(
+        "in", output_path, in_place=True)  # type: ignore[arg-type]
+
+    assert input_layout == _layout(workdir / "in")
+    assert output_layout == create_schema2_dataset_layout(str(workdir / "in"))
+
+
+@pytest.mark.parametrize(
+    ("input_path", "output_path"),
+    [("in", "out"), ("in/", "out/")],
+)
+def test_new_output_returns_layouts_of_absolute_paths(
+    workdir: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+    input_path: str,
+    output_path: str,
+) -> None:
+    with caplog.at_level(logging.DEBUG):
+        input_layout, output_layout = _setup_io_layouts(
+            input_path, output_path)
+
+    assert input_layout == create_schema2_dataset_layout(str(workdir / "in"))
+    assert output_layout == create_schema2_dataset_layout(
+        str(workdir / "out"))
+    assert input_layout.base_dir is None
+    assert output_layout.base_dir is None
+    assert not list(workdir.iterdir())
+    assert _warnings(caplog) == []
+
+
+# --- An output directory that exists, without force --------------------------
+
+
+def test_existing_output_without_force_warns_and_keeps_files(
+    workdir: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _make_dirs(workdir / "out", STUDY_DIRS)
+
+    with caplog.at_level(logging.WARNING):
+        _, output_layout = _setup_io_layouts("in", "out")
+
+    records = _warnings(caplog)
+    assert len(records) == 1
+    assert records[0].msg == WARNING
+    assert records[0].args == (str(workdir / "out"),)
+    assert output_layout == create_schema2_dataset_layout(
+        str(workdir / "out"))
+    assert sorted(p.name for p in (workdir / "out").iterdir()) == sorted(
+        STUDY_DIRS)
+
+
+def test_empty_output_without_force_warns_and_returns_layouts(
+    workdir: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    (workdir / "out").mkdir()
+
+    with caplog.at_level(logging.WARNING):
+        input_layout, output_layout = _setup_io_layouts("in", "out")
+
+    assert len(_warnings(caplog)) == 1
+    assert input_layout == create_schema2_dataset_layout(str(workdir / "in"))
+    assert output_layout == create_schema2_dataset_layout(
+        str(workdir / "out"))
+
+
+def test_output_file_without_force_warns_and_returns_layouts(
+    workdir: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    (workdir / "out").write_text("data")
+
+    with caplog.at_level(logging.WARNING):
+        _, output_layout = _setup_io_layouts("in", "out")
+
+    records = _warnings(caplog)
+    assert len(records) == 1
+    assert records[0].args == (str(workdir / "out"),)
+    assert output_layout == create_schema2_dataset_layout(
+        str(workdir / "out"))
+    assert (workdir / "out").read_text() == "data"
+
+
+# --- An output directory that exists, with force -----------------------------
+
+
+def test_existing_output_with_force_removes_the_study_data(
+    workdir: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _make_dirs(workdir / "out", STUDY_DIRS)
+
+    with caplog.at_level(logging.WARNING):
+        input_layout, output_layout = _setup_io_layouts(
+            "in", "out", force=True)
+
+    assert not list((workdir / "out").iterdir())
+    assert _warnings(caplog) == []
+    assert input_layout == create_schema2_dataset_layout(str(workdir / "in"))
+    assert output_layout == create_schema2_dataset_layout(
+        str(workdir / "out"))
+
+
+def test_empty_output_with_force_raises_file_not_found(
+    workdir: pathlib.Path,
+) -> None:
+    (workdir / "out").mkdir()
+
+    with pytest.raises(FileNotFoundError) as excinfo:
+        _setup_io_layouts("in", "out", force=True)
+
+    assert pathlib.Path(excinfo.value.filename) == (
+        workdir / "out" / "summary")
+
+
+def test_partial_output_with_force_loses_summary_and_meta_then_raises(
+    workdir: pathlib.Path,
+) -> None:
+    _make_dirs(workdir / "out", ("summary", "meta", "family"))
+
+    with pytest.raises(FileNotFoundError) as excinfo:
+        _setup_io_layouts("in", "out", force=True)
+
+    assert pathlib.Path(excinfo.value.filename) == (
+        workdir / "out" / "pedigree")
+    assert [p.name for p in (workdir / "out").iterdir()] == ["family"]
+
+
+def test_output_file_with_force_raises_not_a_directory(
+    workdir: pathlib.Path,
+) -> None:
+    (workdir / "out").write_text("data")
+
+    with pytest.raises(NotADirectoryError) as excinfo:
+        _setup_io_layouts("in", "out", force=True)
+
+    assert pathlib.Path(excinfo.value.filename) == (
+        workdir / "out" / "summary")
+
+
+def test_same_input_and_output_with_force_removes_the_input_study(
+    workdir: pathlib.Path,
+) -> None:
+    _make_dirs(workdir / "study", STUDY_DIRS)
+
+    input_layout, output_layout = _setup_io_layouts(
+        "study", "study", force=True)
+
+    assert not list((workdir / "study").iterdir())
+    expected = create_schema2_dataset_layout(str(workdir / "study"))
+    assert input_layout == expected
+    assert output_layout == expected
+
+
+# --- In place -----------------------------------------------------------------
+
+
+def test_in_place_without_a_study_raises_parquet_loader_exception(
+    workdir: pathlib.Path,
+) -> None:
+    (workdir / "in").mkdir()
+
+    with pytest.raises(
+        ParquetLoaderException,
+        match=re.escape(f"No pedigree file exists in {workdir / 'in'}!"),
+    ):
+        _setup_io_layouts("in", "out", in_place=True)
+
+
+def test_in_place_ignores_output_path_and_force(
+    workdir: pathlib.Path,
+    mocker: pytest_mock.MockerFixture,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _make_dirs(workdir / "other", STUDY_DIRS)
+    backup_layout = _layout(workdir / "in", summary="summary_20260101")
+    backup = mocker.patch.object(
+        annotate_schema2_parquet, "backup_schema2_study",
+        return_value=backup_layout,
+    )
+
+    with caplog.at_level(logging.WARNING):
+        input_layout, output_layout = _setup_io_layouts(
+            "in", "other", in_place=True, force=True)
+
+    backup.assert_called_once_with(str(workdir / "in"))
+    assert input_layout == backup_layout
+    assert output_layout == create_schema2_dataset_layout(str(workdir / "in"))
+    assert sorted(p.name for p in (workdir / "other").iterdir()) == sorted(
+        STUDY_DIRS)
+    assert _warnings(caplog) == []
+
+
+@pytest.mark.usefixtures("workdir")
+def test_without_in_place_never_calls_backup(
+    mocker: pytest_mock.MockerFixture,
+) -> None:
+    backup = mocker.patch.object(
+        annotate_schema2_parquet, "backup_schema2_study")
+
+    _setup_io_layouts("in", "out")
+
+    backup.assert_not_called()
+
+
+# --- The layout checks --------------------------------------------------------
+
+
+def test_in_place_backup_layout_without_summary_raises_after_backup(
+    workdir: pathlib.Path,
+    mocker: pytest_mock.MockerFixture,
+) -> None:
+    backup = mocker.patch.object(
+        annotate_schema2_parquet, "backup_schema2_study",
+        return_value=_layout(workdir / "in", summary=None),
+    )
+
+    with pytest.raises(
+            ValueError, match=r"^Invalid summary dir in input layout!$"):
+        _setup_io_layouts("in", "out", in_place=True)
+
+    backup.assert_called_once_with(str(workdir / "in"))
+
+
+def test_input_layout_without_summary_raises(
+    workdir: pathlib.Path,
+    mocker: pytest_mock.MockerFixture,
+) -> None:
+    _patch_create(mocker, {
+        str(workdir / "in"): _layout(workdir / "in", summary=None),
+    })
+
+    with pytest.raises(
+            ValueError, match=r"^Invalid summary dir in input layout!$"):
+        _setup_io_layouts("in", "out")
+
+
+def test_output_layout_without_summary_raises(
+    workdir: pathlib.Path,
+    mocker: pytest_mock.MockerFixture,
+) -> None:
+    _patch_create(mocker, {
+        str(workdir / "out"): _layout(workdir / "out", summary=None),
+    })
+
+    with pytest.raises(
+            ValueError, match=r"^Invalid summary dir in output layout!$"):
+        _setup_io_layouts("in", "out")
+
+
+def test_output_layout_without_family_raises(
+    workdir: pathlib.Path,
+    mocker: pytest_mock.MockerFixture,
+) -> None:
+    _patch_create(mocker, {
+        str(workdir / "out"): _layout(workdir / "out", family=None),
+    })
+
+    with pytest.raises(
+            ValueError, match=r"^Invalid family dir in output layout!$"):
+        _setup_io_layouts("in", "out")
+
+
+def test_input_summary_check_comes_before_output_checks(
+    workdir: pathlib.Path,
+    mocker: pytest_mock.MockerFixture,
+) -> None:
+    _patch_create(mocker, {
+        str(workdir / "in"): _layout(workdir / "in", summary=None),
+        str(workdir / "out"): _layout(
+            workdir / "out", summary=None, family=None),
+    })
+
+    with pytest.raises(
+            ValueError, match=r"^Invalid summary dir in input layout!$"):
+        _setup_io_layouts("in", "out")
+
+
+def test_output_summary_check_comes_before_output_family_check(
+    workdir: pathlib.Path,
+    mocker: pytest_mock.MockerFixture,
+) -> None:
+    _patch_create(mocker, {
+        str(workdir / "out"): _layout(
+            workdir / "out", summary=None, family=None),
+    })
+
+    with pytest.raises(
+            ValueError, match=r"^Invalid summary dir in output layout!$"):
+        _setup_io_layouts("in", "out")
+
+
+def test_patched_output_layout_in_existing_dir_without_force_still_checks(
+    workdir: pathlib.Path,
+    mocker: pytest_mock.MockerFixture,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    (workdir / "out").mkdir()
+    _patch_create(mocker, {
+        str(workdir / "out"): _layout(workdir / "out", family=None),
+    })
+
+    with caplog.at_level(logging.WARNING), pytest.raises(
+            ValueError, match=r"^Invalid family dir in output layout!$"):
+        _setup_io_layouts("in", "out")
+
+    assert len(_warnings(caplog)) == 1

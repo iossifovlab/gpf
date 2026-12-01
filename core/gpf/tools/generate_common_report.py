@@ -12,11 +12,8 @@ from gpf.studies.study import GenotypeData
 logger = logging.getLogger("generate_common_reports")
 
 
-def main(
-    argv: list[str] | None = None, *,
-    gpf_instance: GPFInstance | None = None,
-) -> None:
-    """Command line tool to generate dataset statistics."""
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
+    """Parse the command line arguments and set the verbosity."""
     description = "Generate common reports tool"
     parser = argparse.ArgumentParser(description=description)
     VerbosityConfiguration.set_arguments(parser)
@@ -48,6 +45,55 @@ def main(
 
     args = parser.parse_args(argv)
     VerbosityConfiguration.set(args)
+    return args
+
+
+def _select_study_ids(
+    studies_arg: str | None, all_studies: list[str],
+) -> list[str]:
+    """Select the study IDs from the value of ``--studies``."""
+    if studies_arg:
+        studies = studies_arg.split(",")
+        logger.info("generating common reports for: %s", studies)
+    else:
+        studies = all_studies
+        logger.info(
+            "generating common reports for all studies: %s", studies)
+    return studies
+
+
+def _build_study_report(
+    gpf_instance: GPFInstance,
+    study_id: str,
+    available_studies: list[str],
+    all_studies: list[str],
+    *,
+    force: bool,
+) -> None:
+    """Build and save the common report of one study."""
+    if study_id not in all_studies:
+        logger.error("study %s not found! skipping...", study_id)
+        return
+
+    study: GenotypeData | PhenotypeData
+    if study_id in available_studies:
+        study = gpf_instance.get_genotype_data(study_id)
+        if study.is_remote:
+            return
+    else:
+        study = gpf_instance.get_phenotype_data(study_id)
+        if not isinstance(study, (PhenotypeStudy, PhenotypeGroup)):
+            return
+
+    study.build_and_save(force=force)
+
+
+def main(
+    argv: list[str] | None = None, *,
+    gpf_instance: GPFInstance | None = None,
+) -> None:
+    """Command line tool to generate dataset statistics."""
+    args = _parse_args(argv)
 
     start = time.time()
     if gpf_instance is None:
@@ -56,39 +102,18 @@ def main(
     available_studies = [
         study.study_id for study in gpf_instance.get_all_genotype_data()
     ]
-    available_pheno_studies = gpf_instance.get_phenotype_data_ids()
+    all_studies = available_studies + gpf_instance.get_phenotype_data_ids()
 
     if args.show_studies:
-        for study_id in available_studies + available_pheno_studies:
+        for study_id in all_studies:
             logger.warning("study: %s", study_id)
-    else:
-        elapsed = time.time() - start
-        logger.info(
-            "started common reports generation after %.2f sec", elapsed)
-        if args.studies:
-            studies = args.studies.split(",")
-            logger.info("generating common reports for: %s", studies)
-        else:
-            studies = available_studies + available_pheno_studies
-            logger.info(
-                "generating common reports for all studies: %s", studies)
-        for study_id in studies:
-            if study_id not in available_studies + available_pheno_studies:
-                logger.error("study %s not found! skipping...", study_id)
-                continue
+        return
 
-            study: GenotypeData | PhenotypeData
-            if study_id in available_studies:
-                study = gpf_instance.get_genotype_data(study_id)
-                if study.is_remote:
-                    continue
-            else:
-                study = gpf_instance.get_phenotype_data(study_id)
-                if (
-                    not isinstance(study, PhenotypeStudy)
-                    and
-                    not isinstance(study, PhenotypeGroup)
-                ):
-                    continue
-
-            study.build_and_save(force=args.force)
+    elapsed = time.time() - start
+    logger.info(
+        "started common reports generation after %.2f sec", elapsed)
+    for study_id in _select_study_ids(args.studies, all_studies):
+        _build_study_report(
+            gpf_instance, study_id, available_studies, all_studies,
+            force=args.force,
+        )
