@@ -74,25 +74,30 @@ def check_family_tags_query(
     return all(not check_tag(family, tag) for tag in exclude_tags)
 
 
-def check_nuclear_family(family: Family) -> bool:
-    """Check if the family is a nuclear family."""
+def _nuclear_parents(family: Family) -> tuple[Person, Person] | None:
+    """Return the mom and the dad of a family with 3 or more members."""
     if len(family) < 3:
-        return False
+        return None
     mom = _get_mom(family)
     dad = _get_dad(family)
-
     if mom is None or dad is None:
-        return False
+        return None
+    return mom, dad
+
+
+def _has_nuclear_children(family: Family) -> bool:
+    """Check that the family has a child and a prb or a sib."""
     children = [
         person for person in family.members_in_order
         if family.member_is_child(person.person_id)
     ]
     if not children:
         return False
+    return bool(_get_prb(family) or _get_sibs(family))
 
-    if not _get_prb(family) and not _get_sibs(family):
-        return False
 
+def _all_are_children_of(family: Family, mom: Person, dad: Person) -> bool:
+    """Check that each person but the parents is a child of both."""
     for person in family.persons.values():
         if person.person_id in {mom.person_id, dad.person_id}:
             continue
@@ -104,6 +109,17 @@ def check_nuclear_family(family: Family) -> bool:
             return False
 
     return True
+
+
+def check_nuclear_family(family: Family) -> bool:
+    """Check if the family is a nuclear family."""
+    parents = _nuclear_parents(family)
+    if parents is None:
+        return False
+    if not _has_nuclear_children(family):
+        return False
+    mom, dad = parents
+    return _all_are_children_of(family, mom, dad)
 
 
 def tag_nuclear_family(family: Family) -> bool:
