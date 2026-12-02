@@ -88,31 +88,45 @@ class GeneProfileDB:
         return self.gp_from_table_row_single_view(rows[0])
 
     def gp_from_table_row(self, row: dict) -> dict:
-        # pylint: disable=too-many-locals
         """Build an GPStatistic from internal DB row."""
-        config = self.configuration
         result = {}
 
         result["geneSymbol"] = row["symbol_name"]
+        result.update(self._gene_score_cells(row))
+        result.update(self._gene_set_cells(row))
+        result.update(self._dataset_cells(row))
 
-        for gs_category in config["gene_scores"]:
+        return result
+
+    def _gene_score_cells(self, row: dict) -> dict:
+        """Build the gene score cells of a table row."""
+        cells = {}
+        for gs_category in self.configuration["gene_scores"]:
             category_name = gs_category["category"]
             for score in gs_category["scores"]:
                 score_name = score["score_name"]
                 value = row[f"{category_name}_{score_name}"]
-                result[".".join([category_name, score_name])] = \
+                cells[".".join([category_name, score_name])] = \
                     value or None
+        return cells
 
-        for gs_category in config["gene_sets"]:
+    def _gene_set_cells(self, row: dict) -> dict:
+        """Build the gene set cells of a table row."""
+        cells = {}
+        for gs_category in self.configuration["gene_sets"]:
             category_name = gs_category["category"]
             for gene_set in gs_category["sets"]:
                 set_id = gene_set["set_id"]
                 collection_id = gene_set["collection_id"]
                 full_gs_id = f"{collection_id}_{set_id}"
-                result[".".join([f"{category_name}_rank", set_id])] = \
+                cells[".".join([f"{category_name}_rank", set_id])] = \
                     "\u2713" if row[full_gs_id] else None
+        return cells
 
-        for dataset_id, filters in config["datasets"].items():
+    def _dataset_cells(self, row: dict) -> dict:
+        """Build the variant count cells of a table row."""
+        cells = {}
+        for dataset_id, filters in self.configuration["datasets"].items():
             for person_set in filters["person_sets"]:
                 set_name = person_set["set_name"]
                 for statistic in filters["statistics"]:
@@ -123,10 +137,9 @@ class GeneProfileDB:
                     rate = row[
                         f"{dataset_id}_{set_name}_{statistic_id}_rate"
                     ]
-                    result[".".join([dataset_id, set_name, statistic_id])] = \
+                    cells[".".join([dataset_id, set_name, statistic_id])] = \
                         f"{count} ({round(rate, 2)})" if count else None
-
-        return result
+        return cells
 
     def gp_from_table_row_single_view(self, row: dict) -> GPStatistic:
         """Create an GPStatistic from single view row."""
