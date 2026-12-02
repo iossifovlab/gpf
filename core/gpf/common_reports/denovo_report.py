@@ -181,7 +181,7 @@ class DenovoReportTable:
         self.effect_types = json["effect_types"]
 
     @staticmethod
-    def from_variants(  # pylint: disable=too-many-locals
+    def from_variants(
         denovo_variants: Iterable[FamilyVariant],
         effect_groups: list[str],
         effect_types: list[str],
@@ -210,6 +210,27 @@ class DenovoReportTable:
             for effect_row in effect_rows:
                 effect_row.count_variant(fv)
 
+        empty_indexes = DenovoReportTable._empty_column_indexes(effect_rows)
+
+        for index in sorted(empty_indexes, reverse=True):
+            person_sets.pop(index)
+
+        rows = DenovoReportTable._prune_empty_rows(
+            effect_rows, empty_indexes, effect_groups, effect_types,
+        )
+        columns = DenovoReportTable._column_labels(rows, person_sets)
+
+        return DenovoReportTable({
+            "rows": [r.to_dict() for r in rows],
+            "group_name": person_set_collection.name,
+            "columns": columns,
+            "effect_groups": effect_groups,
+            "effect_types": effect_types,
+        })
+
+    @staticmethod
+    def _empty_column_indexes(effect_rows: list[EffectRow]) -> list[int]:
+        """Return the indexes of the columns that are empty in every row."""
         effect_rows_empty_columns = list(
             map(
                 all,
@@ -219,28 +240,41 @@ class DenovoReportTable:
             ),
         )
 
-        effect_rows_empty_columns_index = [
+        return [
             int(v)
             for v in np.where(effect_rows_empty_columns)[0]
         ]
 
-        for index in sorted(effect_rows_empty_columns_index, reverse=True):
-            person_sets.pop(index)
+    @staticmethod
+    def _prune_empty_rows(
+        effect_rows: list[EffectRow],
+        empty_indexes: list[int],
+        effect_groups: list[str],
+        effect_types: list[str],
+    ) -> list[EffectRow]:
+        """Remove the empty columns and return the rows that are not empty.
 
+        Each empty row removes its name from `effect_groups`, or else
+        from `effect_types`.
+        """
         for effect_row in effect_rows:
-            effect_row.remove_elements(effect_rows_empty_columns_index)
+            effect_row.remove_elements(empty_indexes)
             if effect_row.is_row_empty():
                 if effect_row.effect_type in effect_groups:
                     effect_groups.remove(effect_row.effect_type)
                 elif effect_row.effect_type in effect_types:
                     effect_types.remove(effect_row.effect_type)
 
-        effect_rows = list(filter(
+        return list(filter(
             lambda effect_row: not effect_row.is_row_empty(), effect_rows,
         ))
 
-        rows = effect_rows
-
+    @staticmethod
+    def _column_labels(
+        rows: list[EffectRow],
+        person_sets: list[PersonSet],
+    ) -> list[str]:
+        """Return a `<name> (<children>)` label for each person set."""
         column_children = {}
         for row in rows:
             assert len(row.row) == len(person_sets)
@@ -252,18 +286,10 @@ class DenovoReportTable:
                 else:
                     count = column_children[person_set_id]
                     assert count == len(person_set_children)
-        columns = [
+        return [
             f"{person_set.name} ({column_children[person_set.id]})"
             for person_set in person_sets
         ]
-
-        return DenovoReportTable({
-            "rows": [r.to_dict() for r in rows],
-            "group_name": person_set_collection.name,
-            "columns": columns,
-            "effect_groups": effect_groups,
-            "effect_types": effect_types,
-        })
 
     def to_dict(self) -> dict[str, Any]:
         return {
