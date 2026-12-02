@@ -152,7 +152,6 @@ class Person:
         self.is_parent: bool = False
 
     def redefine(self) -> None:
-        # pylint: disable=too-many-branches
         """Extract attributes and turns them into properties."""
         self.family_id: str = self._attributes["family_id"]
         self.person_id: str = self._attributes["person_id"]
@@ -172,6 +171,13 @@ class Person:
         self._attributes["role"] = self._role
         self._attributes["status"] = self._status
 
+        self._normalize_parent_ids()
+        self._normalize_flags()
+
+    def _normalize_parent_ids(self) -> None:
+        """Set the parent IDs and turn a parent ID "0" into None."""
+        # redefine sets the fields: __init__ calls redefine.
+        # pylint: disable=attribute-defined-outside-init
         self.mom_id: str | None = self.get_attr("mom_id")
         if self.mom_id == "0":
             self.mom_id = None
@@ -184,6 +190,9 @@ class Person:
             (self, self._attributes)
         assert self.dad_id is None or isinstance(self.dad_id, str), \
             (self, self._attributes)
+
+    def _normalize_flags(self) -> None:
+        """Normalize the not_sequenced, generated and missing attributes."""
         if self._attributes.get("not_sequenced"):
             value = self._attributes.get("not_sequenced")
             if value in {"None", "0", "False"}:
