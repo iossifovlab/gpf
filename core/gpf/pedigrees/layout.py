@@ -668,6 +668,44 @@ class Layout:
         if abs(offset) < 1e-5:
             return 0
 
+        level, min_individual, max_individual, individuals = self._move_span(
+            individuals, already_moved,
+        )
+
+        if len(individuals) == 0:
+            return 0
+
+        excluded = already_moved | set(individuals)
+        if offset > 0:
+            to_move, to_move_offset = self._move_blockers_right(
+                level, min_individual, max_individual.x + offset,
+                excluded, min_gap,
+            )
+        else:
+            to_move, to_move_offset = self._move_blockers_left(
+                level, min_individual.x + offset, max_individual,
+                excluded, min_gap,
+            )
+
+        for individual in individuals:
+            individual.x += offset
+
+        other_moved = 0
+        if to_move:
+            other_moved = self._move(list(to_move), to_move_offset, excluded)
+
+        return len(individuals) + other_moved
+
+    def _move_span(
+        self, individuals: list[IndividualWithCoordinates],
+        already_moved: set[IndividualWithCoordinates],
+    ) -> tuple[
+        list[Individual],
+        IndividualWithCoordinates,
+        IndividualWithCoordinates,
+        list[IndividualWithCoordinates],
+    ]:
+        """Find the level and the slice of the level between the inputs."""
         individuals = list(set(individuals) - already_moved)
 
         min_individual = reduce(
@@ -684,56 +722,55 @@ class Layout:
             level.index(min_individual.individual):
             level.index(max_individual.individual) + 1
         ]
-        individuals = [self._id_to_position[x] for x in level_individuals]
-        individuals = list(set(individuals) - already_moved)
+        span = [self._id_to_position[x] for x in level_individuals]
+        span = list(set(span) - already_moved)
+        return level, min_individual, max_individual, span
 
-        if len(individuals) == 0:
-            return 0
+    def _move_blockers_right(
+        self, level: list[Individual],
+        min_individual: IndividualWithCoordinates,
+        new_end: float,
+        excluded: set[IndividualWithCoordinates],
+        min_gap: float,
+    ) -> tuple[set[IndividualWithCoordinates], float]:
+        """Find the positions in the way of a move to the right."""
+        to_move = {
+            i
+            for x in level
+            for i in [self._id_to_position[x]]
+            if min_individual.x <= i.x <= new_end
+        }
+        to_move -= excluded
 
         to_move_offset = 0.0
-
-        if offset > 0:
-            new_end = max_individual.x + offset
-            to_move = {
-                i
-                for x in level
-                for i in [self._id_to_position[x]]
-                if min_individual.x <= i.x <= new_end
-            }
-            to_move -= already_moved
-            to_move -= set(individuals)
-
-            if to_move != set():
-                to_move_offset = max(
-                    new_end - i.x + min_gap * 2.0 + i.size for i in to_move
-                )
-        else:
-            new_start = min_individual.x + offset
-            to_move = {
-                i
-                for x in level
-                for i in [self._id_to_position[x]]
-                if new_start <= i.x <= max_individual.x
-            }
-            to_move -= already_moved
-            to_move -= set(individuals)
-
-            if to_move != set():
-                to_move_offset = min(
-                    new_start - i.x - min_gap * 2.0 - i.size for i in to_move
-                )
-
-        for individual in individuals:
-            individual.x += offset
-
-        other_moved = 0
-        if to_move != set():
-            other_moved = self._move(
-                list(to_move), to_move_offset,
-                already_moved | set(individuals),
+        if to_move:
+            to_move_offset = max(
+                new_end - i.x + min_gap * 2.0 + i.size for i in to_move
             )
+        return to_move, to_move_offset
 
-        return len(individuals) + other_moved
+    def _move_blockers_left(
+        self, level: list[Individual],
+        new_start: float,
+        max_individual: IndividualWithCoordinates,
+        excluded: set[IndividualWithCoordinates],
+        min_gap: float,
+    ) -> tuple[set[IndividualWithCoordinates], float]:
+        """Find the positions in the way of a move to the left."""
+        to_move = {
+            i
+            for x in level
+            for i in [self._id_to_position[x]]
+            if new_start <= i.x <= max_individual.x
+        }
+        to_move -= excluded
+
+        to_move_offset = 0.0
+        if to_move:
+            to_move_offset = min(
+                new_start - i.x - min_gap * 2.0 - i.size for i in to_move
+            )
+        return to_move, to_move_offset
 
     @staticmethod
     def _get_mates_on_level(level: list[Individual]) -> set[MatingUnit]:

@@ -384,8 +384,7 @@ class SingleVcfLoader(VariantsGenotypesLoader):
 
         return [self._adjust_chrom(chrom) for chrom in res]
 
-    def _match_pedigree_to_samples(self) -> None:
-        # pylint: disable=too-many-branches
+    def _collect_vcf_samples(self) -> set[str]:
         vcf_samples: set[str] = set()
         for vcf in self.vcfs:
             intersection = set(vcf_samples) & set(vcf.header.samples)
@@ -395,24 +394,9 @@ class SingleVcfLoader(VariantsGenotypesLoader):
                     intersection)
 
             vcf_samples.update(list(vcf.header.samples))
+        return vcf_samples
 
-        logger.info("vcf samples (all): %s", len(vcf_samples))
-
-        vcf_samples = set(vcf_samples)
-        logger.info("vcf samples (set): %s", len(vcf_samples))
-        pedigree_samples = set(self.families.pedigree_samples())
-        logger.info("pedigree samples (all): %s", len(pedigree_samples))
-
-        missing_samples = vcf_samples.difference(pedigree_samples)
-        if missing_samples:
-            logger.info(
-                "vcf samples not found in pedigree: %s; %s",
-                len(missing_samples), missing_samples)
-
-        vcf_samples = vcf_samples.difference(missing_samples)
-        assert vcf_samples.issubset(pedigree_samples)
-        logger.info("vcf samples (matched): %s", len(vcf_samples))
-
+    def _mark_not_sequenced_persons(self, vcf_samples: set[str]) -> set[str]:
         not_sequenced = set()
         counters: Counter = Counter()
         for person in self.families.persons.values():
@@ -434,6 +418,29 @@ class SingleVcfLoader(VariantsGenotypesLoader):
                         "'not_sequenced';", person.person_id)
 
         logger.info("people stats: %s", counters)
+        return not_sequenced
+
+    def _match_pedigree_to_samples(self) -> None:
+        vcf_samples = self._collect_vcf_samples()
+
+        logger.info("vcf samples (all): %s", len(vcf_samples))
+
+        vcf_samples = set(vcf_samples)
+        logger.info("vcf samples (set): %s", len(vcf_samples))
+        pedigree_samples = set(self.families.pedigree_samples())
+        logger.info("pedigree samples (all): %s", len(pedigree_samples))
+
+        missing_samples = vcf_samples.difference(pedigree_samples)
+        if missing_samples:
+            logger.info(
+                "vcf samples not found in pedigree: %s; %s",
+                len(missing_samples), missing_samples)
+
+        vcf_samples = vcf_samples.difference(missing_samples)
+        assert vcf_samples.issubset(pedigree_samples)
+        logger.info("vcf samples (matched): %s", len(vcf_samples))
+
+        not_sequenced = self._mark_not_sequenced_persons(vcf_samples)
 
         if not_sequenced:
             logger.info(
@@ -570,8 +577,9 @@ class SingleVcfLoader(VariantsGenotypesLoader):
                         "skipping variant %s",
                         chrom, self.genome.resource.resource_id,
                         current_vcf_variant)
-                    for idx in vcf_iterator_idexes_to_advance:
-                        vcf_variants[idx] = next(vcf_iterators[idx], None)
+                    self._advance_vcf_iterators(
+                        vcf_variants, vcf_iterators,
+                        vcf_iterator_idexes_to_advance)
                     summary_index += 1
                     continue
 
@@ -583,22 +591,12 @@ class SingleVcfLoader(VariantsGenotypesLoader):
 
                 family_genotypes = VcfFamiliesGenotypes(
                     self, all_genotypes)
-                family_variants = []
 
                 # pylint: disable=protected-access
                 current_summary_variant.chrom = chrom
 
-                for fam, genotype, best_state in family_genotypes \
-                        .family_genotype_iterator():
-
-                    fvariant = FamilyVariant(
-                        current_summary_variant, fam,
-                        genotype=genotype, best_state=best_state)
-                    if self._denovo_handler(fvariant):
-                        continue
-                    if self._omission_handler(fvariant):
-                        continue
-                    family_variants.append(fvariant)
+                family_variants = self._build_family_variants(
+                    current_summary_variant, family_genotypes)
 
                 known_independent_genotypes = \
                     family_genotypes.known_independent_genotypes
@@ -613,9 +611,38 @@ class SingleVcfLoader(VariantsGenotypesLoader):
 
                 yield current_summary_variant, family_variants
 
-                for idx in vcf_iterator_idexes_to_advance:
-                    vcf_variants[idx] = next(vcf_iterators[idx], None)
+                self._advance_vcf_iterators(
+                    vcf_variants, vcf_iterators,
+                    vcf_iterator_idexes_to_advance)
                 summary_index += 1
+
+    def _build_family_variants(
+        self,
+        summary_variant: SummaryVariant,
+        family_genotypes: VcfFamiliesGenotypes,
+    ) -> list[FamilyVariant]:
+        family_variants = []
+        for fam, genotype, best_state in family_genotypes \
+                .family_genotype_iterator():
+
+            fvariant = FamilyVariant(
+                summary_variant, fam,
+                genotype=genotype, best_state=best_state)
+            if self._denovo_handler(fvariant):
+                continue
+            if self._omission_handler(fvariant):
+                continue
+            family_variants.append(fvariant)
+        return family_variants
+
+    @staticmethod
+    def _advance_vcf_iterators(
+        vcf_variants: list[pysam.VariantRecord | None],
+        vcf_iterators: list[Iterator[pysam.VariantRecord]],
+        indexes: list[int],
+    ) -> None:
+        for idx in indexes:
+            vcf_variants[idx] = next(vcf_iterators[idx], None)
 
     def _collect_all_genotypes(
             self,

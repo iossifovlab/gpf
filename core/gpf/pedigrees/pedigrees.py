@@ -82,69 +82,61 @@ class FamilyConnections:
     @staticmethod
     def add_missing_members(family: Family) -> None:
         """Construct missing family members."""
-        new_members = []
+        new_members: list[Person] = []
         id_to_individual: dict[str, Any] = defaultdict(Individual)
 
         for member in family.full_members:
             individual = id_to_individual[member.person_id]
             individual.member = member
 
-        missing_father_mothers = {}
-        missing_mother_fathers = {}
+        missing_father_mothers: dict[str, Person] = {}
+        missing_mother_fathers: dict[str, Person] = {}
 
         for member in family.full_members:
             if member.mom_id == member.dad_id:
                 continue
-            if member.mom_id is None:
-                assert member.dad_id is not None
-                mom_id = member.dad_id + ".mother"
-                if member.dad_id not in missing_mother_fathers:
-                    missing_mother_fathers[member.dad_id] = Person(
-                        person_id=mom_id,
-                        family_id=family.family_id,
-                        mom_id="0",
-                        dad_id="0",
-                        sex="2",
-                        status="-",
-                        role=Role.unknown,
-                        generated=True,
-                    )
-                    new_members.append(missing_mother_fathers[member.dad_id])
-                member.mom_id = mom_id
-            elif member.dad_id is None:
-                assert member.mom_id is not None
-                dad_id = member.mom_id + ".father"
-                if member.mom_id not in missing_father_mothers:
-                    missing_father_mothers[member.mom_id] = Person(
-                        person_id=dad_id,
-                        family_id=family.family_id,
-                        mom_id="0",
-                        dad_id="0",
-                        sex="1",
-                        status="-",
-                        role=Role.unknown,
-                        generated=True,
-                    )
-                    new_members.append(missing_father_mothers[member.mom_id])
-                member.dad_id = dad_id
+            FamilyConnections._add_missing_parent_id(
+                family, member,
+                missing_mother_fathers, missing_father_mothers,
+                new_members,
+            )
+            FamilyConnections._add_absent_parents(
+                family, member, id_to_individual, new_members)
 
-            mother = id_to_individual[member.mom_id]
-            father = id_to_individual[member.dad_id]
-            if mother.member is None and mother not in new_members:
-                mother.member = Person(
-                    person_id=member.mom_id,
+        family.add_members(
+            FamilyConnections._unique_by_person_id(new_members))
+
+    @staticmethod
+    def _add_missing_parent_id(
+        family: Family,
+        member: Person,
+        missing_mother_fathers: dict[str, Person],
+        missing_father_mothers: dict[str, Person],
+        new_members: list[Person],
+    ) -> None:
+        """Give a member with one parent an ID for the other parent."""
+        if member.mom_id is None:
+            assert member.dad_id is not None
+            mom_id = member.dad_id + ".mother"
+            if member.dad_id not in missing_mother_fathers:
+                missing_mother_fathers[member.dad_id] = Person(
+                    person_id=mom_id,
                     family_id=family.family_id,
                     mom_id="0",
                     dad_id="0",
-                    sex=Sex.F,
-                    status=Status.unspecified,
+                    sex="2",
+                    status="-",
                     role=Role.unknown,
                     generated=True,
                 )
-                new_members.append(mother.member)
-            if father.member is None and father not in new_members:
-                father.member = Person(
-                    person_id=member.dad_id,
+                new_members.append(missing_mother_fathers[member.dad_id])
+            member.mom_id = mom_id
+        elif member.dad_id is None:
+            assert member.mom_id is not None
+            dad_id = member.mom_id + ".father"
+            if member.mom_id not in missing_father_mothers:
+                missing_father_mothers[member.mom_id] = Person(
+                    person_id=dad_id,
                     family_id=family.family_id,
                     mom_id="0",
                     dad_id="0",
@@ -153,17 +145,57 @@ class FamilyConnections:
                     role=Role.unknown,
                     generated=True,
                 )
-                new_members.append(father.member)
+                new_members.append(missing_father_mothers[member.mom_id])
+            member.dad_id = dad_id
 
-        unique_new_member_ids = set()
-        unique_new_members = []
-        for person in new_members:
-            if person.person_id in unique_new_member_ids:
+    @staticmethod
+    def _add_absent_parents(
+        family: Family,
+        member: Person,
+        id_to_individual: dict[str, Any],
+        new_members: list[Person],
+    ) -> None:
+        """Generate the parents of a member that the family does not hold."""
+        assert member.mom_id is not None
+        assert member.dad_id is not None
+        mother = id_to_individual[member.mom_id]
+        father = id_to_individual[member.dad_id]
+        if mother.member is None and mother not in new_members:
+            mother.member = Person(
+                person_id=member.mom_id,
+                family_id=family.family_id,
+                mom_id="0",
+                dad_id="0",
+                sex=Sex.F,
+                status=Status.unspecified,
+                role=Role.unknown,
+                generated=True,
+            )
+            new_members.append(mother.member)
+        if father.member is None and father not in new_members:
+            father.member = Person(
+                person_id=member.dad_id,
+                family_id=family.family_id,
+                mom_id="0",
+                dad_id="0",
+                sex="1",
+                status="-",
+                role=Role.unknown,
+                generated=True,
+            )
+            new_members.append(father.member)
+
+    @staticmethod
+    def _unique_by_person_id(persons: list[Person]) -> list[Person]:
+        """Keep the first person of each person ID."""
+        unique_ids = set()
+        unique_persons = []
+        for person in persons:
+            if person.person_id in unique_ids:
                 continue
-            unique_new_members.append(person)
-            unique_new_member_ids.add(person.person_id)
-
-        family.add_members(unique_new_members)
+            unique_persons.append(person)
+            unique_ids.add(person.person_id)
+        return unique_persons
 
     @classmethod
     def from_family(

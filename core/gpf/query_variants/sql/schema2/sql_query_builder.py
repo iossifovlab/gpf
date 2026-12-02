@@ -461,38 +461,48 @@ class QueryBuilderBase:
             # single batch if we have region bins in heuristics
             return [heuristics]
 
-        if (
+        if self._is_rare_coding(heuristics):
+            if len(heuristics.family_bins) > 0:
+                return [heuristics]
+            return self.split_heuristics(heuristics)
+
+        if self._is_single_batch(heuristics):
+            return [heuristics]
+
+        if self.partition_descriptor and \
+                self.partition_descriptor.has_region_bins():
+            return self.split_heuristics(heuristics)
+        return [heuristics]
+
+    @staticmethod
+    def _is_rare_coding(heuristics: QueryHeuristics) -> bool:
+        """Check if the heuristics select the rare coding bins."""
+        coding_bin = "1"
+        rare_bin = "2"
+        return bool(
             heuristics.coding_bins
             and heuristics.frequency_bins
-        ):
-            coding_bin = "1"
-            rare_bin = "2"
-            if (
-                coding_bin in heuristics.coding_bins
-                and rare_bin in heuristics.frequency_bins
-            ):
-                if len(heuristics.family_bins) > 0:
-                    return [heuristics]
-                return self.split_heuristics(heuristics)
+            and coding_bin in heuristics.coding_bins
+            and rare_bin in heuristics.frequency_bins,
+        )
 
+    @staticmethod
+    def _is_single_batch(heuristics: QueryHeuristics) -> bool:
+        """Check if the coding and frequency bins need a single batch."""
         if heuristics.coding_bins and heuristics.frequency_bins:
             # single batch if we search for rare coding variants
             noncoding_bin = "0"
             common_bin = "3"
             if noncoding_bin not in heuristics.coding_bins and \
                     common_bin not in heuristics.frequency_bins:
-                return [heuristics]
+                return True
 
         if heuristics.frequency_bins:
             # single batch if we dont search for rare and common variants
             rare_and_common_bins = {"1", "2", "3"}
             if not rare_and_common_bins & set(heuristics.frequency_bins):
-                return [heuristics]
-
-        if self.partition_descriptor and \
-                self.partition_descriptor.has_region_bins():
-            return self.split_heuristics(heuristics)
-        return [heuristics]
+                return True
+        return False
 
     @staticmethod
     def build_schema(
@@ -864,6 +874,31 @@ class SqlQueryBuilder(QueryBuilderBase):
                 position=exp.to_column("sa.position"),
                 end_position=exp.to_column("sa.end_position"),
             ))
+        query = self._summary_attr_filters(
+            query,
+            real_attr_filter=real_attr_filter,
+            categorical_attr_filter=categorical_attr_filter,
+            frequency_filter=frequency_filter,
+            ultra_rare=ultra_rare,
+        )
+        if variant_type is not None:
+            query = query.where(self.build_variant_types_query(variant_type))
+        if not return_reference and not return_unknown:
+            query = query.where("sa.allele_index > 0")
+
+        if genes is not None or effect_types is not None:
+            query = SqlQueryBuilder._summary_effects_query(
+                query, genes=genes, effect_types=effect_types)
+        return query
+
+    def _summary_attr_filters(
+        self, query: Select, *,
+        real_attr_filter: RealAttrFilterType | None,
+        categorical_attr_filter: CategoricalAttrFilterType | None,
+        frequency_filter: RealAttrFilterType | None,
+        ultra_rare: bool | None,
+    ) -> Select:
+        """Add the attribute filters of a summary variant query."""
         if real_attr_filter:
             clause = self.real_attr(real_attr_filter)
             query = query.where(clause)
@@ -877,35 +912,37 @@ class SqlQueryBuilder(QueryBuilderBase):
         if ultra_rare is not None and ultra_rare:
             clause = self.ultra_rare()
             query = query.where(clause)
-        if variant_type is not None:
-            query = query.where(self.build_variant_types_query(variant_type))
-        if not return_reference and not return_unknown:
-            query = query.where("sa.allele_index > 0")
-
-        if genes is not None or effect_types is not None:
-            summary_effects = parse_one(
-                "select *, unnest(sa.effect_gene) as eg "
-                "from summary_base as sa",
-            )
-            summary = exp.select(
-                "*",
-            ).from_(
-                "summary_effects",
-            )
-            if genes is not None:
-                summary = summary.where(
-                    SqlQueryBuilder.genes(genes))
-            if effect_types is not None:
-                summary = summary.where(
-                    SqlQueryBuilder.effect_types(effect_types))
-            query = Select().with_(
-                "summary_base", as_=query,
-            ).with_(
-                "summary_effects", as_=summary_effects,
-            ).with_(
-                "summary", as_=summary,
-            ).select("*").from_("summary")
         return query
+
+    @staticmethod
+    def _summary_effects_query(
+        query: Select, *,
+        genes: list[str] | None,
+        effect_types: list[str] | None,
+    ) -> Select:
+        """Wrap a summary variant query in the effect CTEs."""
+        summary_effects = parse_one(
+            "select *, unnest(sa.effect_gene) as eg "
+            "from summary_base as sa",
+        )
+        summary = exp.select(
+            "*",
+        ).from_(
+            "summary_effects",
+        )
+        if genes is not None:
+            summary = summary.where(
+                SqlQueryBuilder.genes(genes))
+        if effect_types is not None:
+            summary = summary.where(
+                SqlQueryBuilder.effect_types(effect_types))
+        return Select().with_(
+            "summary_base", as_=query,
+        ).with_(
+            "summary_effects", as_=summary_effects,
+        ).with_(
+            "summary", as_=summary,
+        ).select("*").from_("summary")
 
     @staticmethod
     def roles(roles_query: str) -> Expression:

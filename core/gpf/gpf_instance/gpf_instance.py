@@ -565,36 +565,7 @@ class GPFInstance:
         self,
     ) -> RawPipelineConfig:
         """Return the annotation pipeline config."""
-        pipeline_config = []
-        if self.dae_config.annotation is not None:
-            if "config" in self.dae_config.annotation and \
-                    "conf_file" in self.dae_config.annotation:
-                logger.warning(
-                    "Two annotation config files provided, "
-                    "both inline and in file.",
-                )
-
-            if "config" in self.dae_config.annotation:
-                pipeline_config = [dict(annotator) for annotator in
-                                   self.dae_config.annotation.config]
-            elif "conf_file" in self.dae_config.annotation and \
-                    isinstance(self.dae_config.annotation.conf_file, str):
-                config_filename = self.dae_config.annotation.conf_file
-                if not os.path.abspath(config_filename):
-                    config_filename = os.path.join(
-                        self.dae_dir, config_filename,
-                    )
-                if not os.path.exists(config_filename):
-                    raise ValueError(
-                        f"annotation config file not found: {config_filename}")
-
-                with open(config_filename, "rt", encoding="utf8") as infile:
-                    pipeline_config = yaml.safe_load(infile.read())
-            else:
-                logger.warning(
-                    "Path to annotation configuration or "
-                    "inlined configuration not provided!",
-                )
+        pipeline_config = self._load_annotation_pipeline_config()
         if isinstance(pipeline_config, dict):
             annotators = pipeline_config.get("annotators", [])
             annotators.insert(
@@ -607,6 +578,41 @@ class GPFInstance:
                 f"unexpected annotation pipeline config: "
                 f"{pipeline_config}")
         return cast(RawPipelineConfig, pipeline_config)
+
+    def _load_annotation_pipeline_config(self) -> Any:
+        """Load the raw annotation pipeline config of the instance."""
+        annotation = self.dae_config.annotation
+        if annotation is None:
+            return []
+        if "config" in annotation and "conf_file" in annotation:
+            logger.warning(
+                "Two annotation config files provided, "
+                "both inline and in file.",
+            )
+
+        if "config" in annotation:
+            return [dict(annotator) for annotator in annotation.config]
+        if "conf_file" in annotation and \
+                isinstance(annotation.conf_file, str):
+            return self._read_annotation_conf_file(annotation.conf_file)
+        logger.warning(
+            "Path to annotation configuration or "
+            "inlined configuration not provided!",
+        )
+        return []
+
+    def _read_annotation_conf_file(self, config_filename: str) -> Any:
+        """Read an annotation pipeline config file."""
+        if not os.path.abspath(config_filename):
+            config_filename = os.path.join(
+                self.dae_dir, config_filename,
+            )
+        if not os.path.exists(config_filename):
+            raise ValueError(
+                f"annotation config file not found: {config_filename}")
+
+        with open(config_filename, "rt", encoding="utf8") as infile:
+            return yaml.safe_load(infile.read())
 
     def get_annotation_pipeline(self) -> AnnotationPipeline:
         """Return the annotation pipeline configured in the GPF instance."""
