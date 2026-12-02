@@ -6,7 +6,7 @@ import os
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Sequence
 from itertools import product
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from gain.gene_sets.gene_set import GeneSet
 
@@ -23,6 +23,11 @@ from gpf.person_sets import (
 )
 from gpf.studies.study import GenotypeData
 from gpf.variants.attributes import Inheritance
+
+if TYPE_CHECKING:
+    from gain.effect_annotation.effect import AlleleEffects
+
+    from gpf.variants.family_variant import FamilyAllele
 
 logger = logging.getLogger(__name__)
 
@@ -171,31 +176,43 @@ class DenovoGeneSetCollection:
 
         for fv in variants:
             for fa in fv.family_alt_alleles:
-                persons = []
-                for index, person_id in enumerate(fa.variant_in_members):
-                    if person_id is None:
-                        continue
-                    inheritance = fa.inheritance_in_members[index]
-                    if inheritance != Inheritance.denovo:
-                        continue
-                    person = fa.family.persons[person_id]
-                    persons.append(person)
+                persons = DenovoGeneSetCollection._denovo_persons(fa)
                 if not persons:
                     continue
                 effect = fa.effects
                 if effect is None:
                     continue
-                gene_effects = [
-                    (gene.symbol, gene.effect)
-                    for gene in effect.genes
-                    if gene.symbol is not None and gene.effect is not None
-                ]
-                assert all(
-                    ge[0] is not None and ge[1] is not None
-                    for ge in gene_effects)
-                assert all(p is not None for p in persons)
+                gene_effects = DenovoGeneSetCollection._gene_effects(effect)
                 dgsc.add_gene(gene_effects, persons)
         return dgsc
+
+    @staticmethod
+    def _denovo_persons(fa: FamilyAllele) -> list[Person]:
+        """Return the persons of a family allele with de novo inheritance."""
+        persons = []
+        for index, person_id in enumerate(fa.variant_in_members):
+            if person_id is None:
+                continue
+            inheritance = fa.inheritance_in_members[index]
+            if inheritance != Inheritance.denovo:
+                continue
+            person = fa.family.persons[person_id]
+            persons.append(person)
+        assert all(p is not None for p in persons)
+        return persons
+
+    @staticmethod
+    def _gene_effects(effects: AlleleEffects) -> list[tuple[str, str]]:
+        """Return the (gene symbol, effect) pairs with no None value."""
+        gene_effects = [
+            (gene.symbol, gene.effect)
+            for gene in effects.genes
+            if gene.symbol is not None and gene.effect is not None
+        ]
+        assert all(
+            ge[0] is not None and ge[1] is not None
+            for ge in gene_effects)
+        return gene_effects
 
     @staticmethod
     def _cache_file(

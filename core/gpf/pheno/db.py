@@ -219,25 +219,24 @@ class PhenoDb:  # pylint: disable=too-many-instance-attributes
         ]
         return df[df_columns]
 
-    def _get_measure_values_query(
-        self,
+    @staticmethod
+    def _collect_instrument_tables(
         measure_ids: list[str],
-        person_ids: list[str] | None = None,
-        family_ids: list[str] | None = None,
-        roles: list[Role] | None = None,
-    ) -> tuple[str, list[expressions.Column]]:
-        assert isinstance(measure_ids, list)
-        assert len(measure_ids) >= 1
-        assert len(self.instrument_values_tables) > 0
-
-        instrument_tables = {}
-
+    ) -> dict[str, Table]:
+        """Map each instrument of the measure IDs to its values table."""
+        instrument_tables: dict[str, Table] = {}
         for measure_id in measure_ids:
             instrument, _ = measure_id.split(".", maxsplit=1)
             instrument_table = table_(
                 generate_instrument_table_name(instrument))
             instrument_tables[instrument] = instrument_table
+        return instrument_tables
 
+    @staticmethod
+    def _build_instrument_people(
+        instrument_tables: dict[str, Table],
+    ) -> expressions.Subquery:
+        """Build the union of the people of each instrument table."""
         union_queries = [
             select(
                 column("person_id", table.alias_or_name),
@@ -248,22 +247,20 @@ class PhenoDb:  # pylint: disable=too-many-instance-attributes
             ).from_(table)
             for table in instrument_tables.values()
         ]
-        instrument_people = reduce(
+        return reduce(
             lambda left, right: left.union(right),  # type: ignore
             union_queries,
         ).subquery(alias="instrument_people")
 
-        person_id_col = column("person_id", instrument_people.alias_or_name)
-
-        output_cols = [
-            person_id_col,
-            column("family_id", instrument_people.alias_or_name),
-            column("role", instrument_people.alias_or_name),
-            column("status", instrument_people.alias_or_name),
-            column("sex", instrument_people.alias_or_name),
-        ]
-
-        query = select(*output_cols).from_(instrument_people)
+    @staticmethod
+    def _add_measure_columns(
+        query: expressions.Select,
+        measure_ids: list[str],
+        instrument_tables: dict[str, Table],
+        person_id_col: expressions.Column,
+        output_cols: list[expressions.Column],
+    ) -> expressions.Select:
+        """Add one column for each measure and one join per instrument."""
         joined = set()
         for measure_id in measure_ids:
             instrument, measure = measure_id.split(".", maxsplit=1)
@@ -286,9 +283,7 @@ class PhenoDb:  # pylint: disable=too-many-instance-attributes
                     join_type="FULL OUTER",
                 )
                 joined.add(instrument)
-                output_cols.append(cast(expressions.Column, measure_col))
             else:
-                assert query is not None
                 measure_col = column(
                     safe_db_name(measure),
                     instrument_table.alias_or_name,
@@ -296,18 +291,25 @@ class PhenoDb:  # pylint: disable=too-many-instance-attributes
                 query = query.select(
                     measure_col,
                 )
-                output_cols.append(cast(expressions.Column, measure_col))
+            output_cols.append(cast(expressions.Column, measure_col))
+        return query
 
-        assert query is not None
-
+    @staticmethod
+    def _build_person_filters(
+        instrument_people: expressions.Subquery,
+        person_id_col: expressions.Column,
+        person_ids: list[str] | None,
+        family_ids: list[str] | None,
+        roles: list[Role] | None,
+    ) -> tuple[list[expressions.Expression], bool]:
+        """Build the IN filters and tell if any filter list is empty."""
         empty_result = False
-        cols_in = []
+        cols_in: list[expressions.Expression] = []
         if person_ids is not None:
             if len(person_ids) == 0:
                 empty_result = True
             else:
-                col = person_id_col
-                cols_in.append(col.isin(*person_ids))
+                cols_in.append(person_id_col.isin(*person_ids))
         if family_ids is not None:
             if len(family_ids) == 0:
                 empty_result = True
@@ -326,6 +328,40 @@ class PhenoDb:  # pylint: disable=too-many-instance-attributes
                     instrument_people.alias_or_name,
                 )
                 cols_in.append(col.isin(*[r.value for r in roles]))
+        return cols_in, empty_result
+
+    def _get_measure_values_query(
+        self,
+        measure_ids: list[str],
+        person_ids: list[str] | None = None,
+        family_ids: list[str] | None = None,
+        roles: list[Role] | None = None,
+    ) -> tuple[str, list[expressions.Column]]:
+        assert isinstance(measure_ids, list)
+        assert len(measure_ids) >= 1
+        assert len(self.instrument_values_tables) > 0
+
+        instrument_tables = self._collect_instrument_tables(measure_ids)
+        instrument_people = self._build_instrument_people(instrument_tables)
+
+        person_id_col = column("person_id", instrument_people.alias_or_name)
+
+        output_cols = [
+            person_id_col,
+            column("family_id", instrument_people.alias_or_name),
+            column("role", instrument_people.alias_or_name),
+            column("status", instrument_people.alias_or_name),
+            column("sex", instrument_people.alias_or_name),
+        ]
+
+        query = select(*output_cols).from_(instrument_people)
+        query = self._add_measure_columns(
+            query, measure_ids, instrument_tables, person_id_col, output_cols,
+        )
+
+        cols_in, empty_result = self._build_person_filters(
+            instrument_people, person_id_col, person_ids, family_ids, roles,
+        )
 
         query = query.order_by(person_id_col)
 

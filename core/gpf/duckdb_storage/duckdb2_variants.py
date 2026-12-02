@@ -70,9 +70,6 @@ class DuckDb2Runner(QueryRunner):
                     logger.debug("running SQL query: %s", single_query)
                     cursor.execute(single_query)
                     while record := cursor.fetchone():
-                        if record is None:
-                            logger.debug("query %s done", single_query)
-                            break
                         val = self.deserializer(record)
                         if val is None:
                             continue
