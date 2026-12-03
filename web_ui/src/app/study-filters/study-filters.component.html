@@ -4,6 +4,7 @@
       <ul
         ngbNav
         #nav="ngbNav"
+        [activeId]="activeNavId"
         (navChange)="onNavChange()"
         class="navbar bg-light nav-pills"
         style="justify-content: flex-start">
