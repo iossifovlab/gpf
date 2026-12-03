@@ -1,5 +1,7 @@
 # pylint: disable=W0621,C0114,C0116,W0212,W0613
+import logging
 import pathlib
+import sys
 
 import pytest
 from box import Box
@@ -59,3 +61,156 @@ def test_gp_export(
     content = (tmp_path / "gp_export.tsv").read_text()
     lines = list(filter(len, content.split("\n")))
     assert len(lines) == 3
+
+
+class FakeGPInstance:
+    """Instance with only the members that `cli_export` reads."""
+
+    def __init__(
+        self,
+        gp_configuration: dict | None,
+        pages: list[list[dict]],
+    ) -> None:
+        self._gp_configuration = gp_configuration
+        self._pages = pages
+        self.accessed_members: list[str] = []
+        self.queried_pages: list[int] = []
+
+    @property
+    def dae_dir(self) -> str:
+        self.accessed_members.append("dae_dir")
+        return "/fake/dae_dir"
+
+    def get_gp_configuration(self) -> dict | None:
+        self.accessed_members.append("get_gp_configuration")
+        return self._gp_configuration
+
+    def query_gp_statistics(self, page: int) -> list[dict]:
+        self.queried_pages.append(page)
+        if page > len(self._pages):
+            return []
+        return self._pages[page - 1]
+
+
+def test_gp_export_version_prints_version_and_exits_zero(
+    capsys: pytest.CaptureFixture,
+) -> None:
+    fake = FakeGPInstance({"x": 1}, [[{"a": 1}]])
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli_export(["--version"], fake)  # type: ignore[arg-type]
+
+    assert exc_info.value.code == 0
+    out, _err = capsys.readouterr()
+    assert out.startswith("GPF version: ")
+    assert not fake.accessed_members
+    assert not fake.queried_pages
+
+
+def test_gp_export_reads_sys_argv_when_argv_is_none(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["agp_exporter", "--version"])
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli_export(None, None)
+
+    assert exc_info.value.code == 0
+    out, _err = capsys.readouterr()
+    assert out.startswith("GPF version: ")
+
+
+@pytest.mark.parametrize(
+    "argv, expected_gpf",
+    [
+        (["--gpf", "/some/gpf.yaml"], "/some/gpf.yaml"),
+        (["-G", "/some/gpf.yaml"], "/some/gpf.yaml"),
+        ([], None),
+    ],
+)
+def test_gp_export_builds_instance_from_gpf_argument(
+    argv: list[str],
+    expected_gpf: str | None,
+    mocker: MockerFixture,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    fake = FakeGPInstance({"x": 1}, [[{"a": 1}]])
+    build = mocker.patch(
+        "gpf.gene_profile.exporter.GPFInstance.build",
+        return_value=fake,
+    )
+
+    cli_export(argv, None)
+
+    build.assert_called_once_with(expected_gpf)
+    out, _err = capsys.readouterr()
+    assert out == "a\n1\n"
+
+
+@pytest.mark.parametrize("gp_configuration", [None, {}])
+def test_gp_export_without_gp_configuration_warns_and_exits_zero(
+    gp_configuration: dict | None,
+    tmp_path: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    fake = FakeGPInstance(gp_configuration, [[{"a": 1}]])
+    outfile = tmp_path / "gp_export.tsv"
+
+    with caplog.at_level(logging.WARNING, logger="gp_exporter"), \
+            pytest.raises(SystemExit) as exc_info:
+        cli_export(["-o", str(outfile)], fake)  # type: ignore[arg-type]
+
+    assert exc_info.value.code == 0
+    assert (
+        "gp_exporter",
+        logging.WARNING,
+        "missing GP configuration; no GP to export",
+    ) in caplog.record_tuples
+    assert not outfile.exists()
+    assert not fake.queried_pages
+
+
+def test_gp_export_empty_db_raises_index_error_and_leaves_empty_file(
+    tmp_path: pathlib.Path,
+) -> None:
+    fake = FakeGPInstance({"x": 1}, [])
+    outfile = tmp_path / "gp_export.tsv"
+
+    with pytest.raises(IndexError):
+        cli_export(["-o", str(outfile)], fake)  # type: ignore[arg-type]
+
+    assert outfile.exists()
+    assert outfile.read_text() == ""
+
+
+@pytest.mark.parametrize("output_option", ["-o", "--output"])
+def test_gp_export_writes_header_and_rows_of_all_pages(
+    output_option: str,
+    tmp_path: pathlib.Path,
+) -> None:
+    fake = FakeGPInstance(
+        {"x": 1},
+        [[{"a": 1, "b": None}], [{"a": 2, "b": "x"}]],
+    )
+    outfile = tmp_path / "gp_export.tsv"
+
+    cli_export([output_option, str(outfile)], fake)  # type: ignore[arg-type]
+
+    assert outfile.read_text() == "a\tb\n1\tNone\n2\tx\n"
+    assert fake.queried_pages == [1, 1, 2, 3]
+
+
+def test_gp_export_writes_to_stdout_without_output(
+    capsys: pytest.CaptureFixture,
+) -> None:
+    fake = FakeGPInstance(
+        {"x": 1},
+        [[{"a": 1, "b": None}], [{"a": 2, "b": "x"}]],
+    )
+
+    cli_export([], fake)  # type: ignore[arg-type]
+
+    out, _err = capsys.readouterr()
+    assert out == "a\tb\n1\tNone\n2\tx\n"
+    assert fake.queried_pages == [1, 1, 2, 3]
