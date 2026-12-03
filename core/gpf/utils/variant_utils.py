@@ -1,6 +1,9 @@
 import logging
 import math
+import numbers
+from decimal import Decimal
 from enum import Enum
+from typing import Any
 
 import numpy as np
 import numpy.typing as npt
@@ -232,13 +235,7 @@ class BitmaskEnumTranslator:
         for name, value in main_enumerations.items():
             if value == 0:
                 continue
-            value_bit = math.log2(value)
-            if not value_bit.is_integer():
-                raise ValueError(
-                    f"Encountered an invalid bitmask value {value} "
-                    f"in enum {self.partition_by_enum_type}",
-                )
-            self.main_indexes[name] = int(value_bit)
+            self.main_indexes[name] = self._bit_index(value)
 
         self.tuple_length = max(self.main_indexes.values()) + 1
 
@@ -253,13 +250,7 @@ class BitmaskEnumTranslator:
                     "Cannot create translator partitioning for enum"
                     "if a partitioning value is 0",
                 )
-            value_bit = math.log2(value)
-            if not value_bit.is_integer():
-                raise ValueError(
-                    f"Encountered an invalid bitmask value {value} "
-                    f"in enum {self.partition_by_enum_type}",
-                )
-            self.partition_indexes[name] = int(value_bit)
+            self.partition_indexes[name] = self._bit_index(value)
 
         self.partitions_count = max(self.partition_indexes.values()) + 1
         self.total_bits = self.tuple_length * self.partitions_count
@@ -268,6 +259,18 @@ class BitmaskEnumTranslator:
             logger.warning(
                 "Created bitwise translator with values larger than 64 bits!",
             )
+
+    def _bit_index(self, value: Any) -> int:
+        """Return the bit index of a bitmask value of an enum."""
+        negative = isinstance(value, (numbers.Real, Decimal)) and value < 0
+        if not negative:
+            value_bit = math.log2(value)
+            if value_bit.is_integer():
+                return int(value_bit)
+        raise ValueError(
+            f"Encountered an invalid bitmask value {value} "
+            f"in enum {self.partition_by_enum_type}",
+        )
 
     def apply_mask(
         self, mask: int, main_enum_value: int, partition_by_enum: Enum,
