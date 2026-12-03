@@ -68,4 +68,21 @@ describe('PedigreeComponent', () => {
     component.openModal();
     expect(modalService.open).toHaveBeenCalledTimes(1);
   });
+
+  it('should write the query into the form and submit it', () => {
+    const form = document.createElement('form');
+    const queryData = document.createElement('input');
+    queryData.name = 'queryData';
+    form.appendChild(queryData);
+    const submitSpy = jest.spyOn(form, 'submit').mockImplementation(() => undefined);
+    component.groupName = 'groupName';
+    component.counterId = 2;
+
+    component.onSubmit({ target: form } as unknown as SubmitEvent);
+
+    expect(JSON.parse(queryData.value)).toStrictEqual({
+      study_id: 'testId', group_name: 'groupName', counter_id: 2
+    });
+    expect(submitSpy).toHaveBeenCalledTimes(1);
+  });
 });

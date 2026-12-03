@@ -75,7 +75,8 @@ export class PedigreeComponent {
     return this.variantReportsService.getDownloadLink() + this.selectedDatasetId;
   }
 
-  public onSubmit(event): void {
+  public onSubmit(event: SubmitEvent): void {
+    const form = event.target as HTMLFormElement;
     this.store.select(selectDatasetId).pipe(take(1)).subscribe(selectedDatasetIdState => {
       const selectedDatasetId = selectedDatasetIdState;
       const args = {
@@ -83,8 +84,8 @@ export class PedigreeComponent {
         group_name: this.groupName,
         counter_id: this.counterId
       };
-      event.target.queryData.value = JSON.stringify(args);
-      event.target.submit();
+      (form.elements.namedItem('queryData') as HTMLInputElement).value = JSON.stringify(args);
+      form.submit();
     });
   }
 }
