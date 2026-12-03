@@ -1,4 +1,4 @@
-import { Component, OnInit, Input, inject } from '@angular/core';
+import { Component, OnInit, Input, inject, ChangeDetectionStrategy } from '@angular/core';
 import { EnrichmentModelsService } from './enrichment-models.service';
 import { IdDescriptionName } from './iddescription';
 import { combineLatest, of } from 'rxjs';
@@ -13,6 +13,7 @@ import { ComponentValidator } from 'app/common/component-validator';
   selector: 'gpf-enrichment-models',
   templateUrl: './enrichment-models.component.html',
   styleUrl: './enrichment-models.css',
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class EnrichmentModelsComponent extends ComponentValidator implements OnInit {

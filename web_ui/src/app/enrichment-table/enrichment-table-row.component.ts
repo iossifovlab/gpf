@@ -1,4 +1,4 @@
-import { Component, Input, inject } from '@angular/core';
+import { Component, Input, inject, ChangeDetectionStrategy } from '@angular/core';
 import { EnrichmentEffectResult } from '../enrichment-query/enrichment-result';
 import { QueryService } from '../query/query.service';
 import { BrowserQueryFilter } from 'app/genotype-browser/genotype-browser';
@@ -12,9 +12,12 @@ import { setVariantTypes } from 'app/variant-types/variant-types.state';
 import { setStudyTypes } from 'app/study-types/study-types.state';
 
 @Component({
+  // An attribute selector: the host is an SVG or a table element.
+  // eslint-disable-next-line @angular-eslint/component-selector
   selector: '[gpf-enrichment-table-row]',
   templateUrl: './enrichment-table-row.component.html',
   styleUrls: ['./enrichment-table-row.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class EnrichmentTableRowComponent {

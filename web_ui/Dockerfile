@@ -4,7 +4,7 @@
 #     docker build -f web_ui/Dockerfile -t gpf-web-ui-ci .
 
 # syntax=docker/dockerfile:1.7
-ARG NODE_VERSION=22.14.0-alpine
+ARG NODE_VERSION=22.22.3-alpine
 FROM node:${NODE_VERSION}
 
 WORKDIR /app

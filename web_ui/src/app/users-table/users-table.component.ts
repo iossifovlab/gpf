@@ -1,4 +1,4 @@
-import { Component, ElementRef, Input, ViewChild, inject } from '@angular/core';
+import { Component, ElementRef, Input, ViewChild, inject, ChangeDetectionStrategy } from '@angular/core';
 import { User } from '../users/users';
 import { UsersService } from '../users/users.service';
 import { map, mergeMap, take } from 'rxjs/operators';
@@ -11,6 +11,7 @@ import { Observable } from 'rxjs';
   selector: 'gpf-users-table',
   templateUrl: './users-table.component.html',
   styleUrls: ['./users-table.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class UsersTableComponent {

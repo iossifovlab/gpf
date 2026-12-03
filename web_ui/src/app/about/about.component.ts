@@ -1,10 +1,11 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { InstanceService } from 'app/instance.service';
 import { switchMap, take } from 'rxjs';
 
 @Component({
   selector: 'gpf-about',
   templateUrl: './about.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class AboutComponent implements OnInit {

@@ -1,4 +1,4 @@
-import { Component, OnInit, Input, ViewChild, OnDestroy, inject } from '@angular/core';
+import { Component, OnInit, Input, ViewChild, OnDestroy, inject, ChangeDetectionStrategy } from '@angular/core';
 import { Store } from '@ngrx/store';
 import { Dataset } from '../datasets/datasets';
 import { resetStudyFilters, selectStudyFilters, setStudyFilters } from './study-filters.state';
@@ -16,6 +16,7 @@ import { take } from 'rxjs';
   selector: 'gpf-study-filters-block',
   templateUrl: './study-filters.component.html',
   styleUrls: ['./study-filters.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class StudyFiltersComponent extends ComponentValidator implements OnInit, OnDestroy {

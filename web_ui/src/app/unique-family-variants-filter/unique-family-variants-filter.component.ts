@@ -1,4 +1,4 @@
-import { Component, OnChanges, OnInit, inject } from '@angular/core';
+import { Component, OnChanges, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { Store } from '@ngrx/store';
 import { selectUniqueFamilyVariantsFilter, setUniqueFamilyVariantsFilter } from './unique-family-variants-filter.state';
 import { Validate, IsDefined } from 'class-validator';
@@ -11,6 +11,7 @@ import { take } from 'rxjs';
   selector: 'gpf-unique-family-variants-filter',
   templateUrl: './unique-family-variants-filter.component.html',
   styleUrls: ['./unique-family-variants-filter.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class UniqueFamilyVariantsFilterComponent implements OnChanges, OnInit {

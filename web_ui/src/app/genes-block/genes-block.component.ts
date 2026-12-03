@@ -1,4 +1,4 @@
-import { Component, Input, ViewChild, AfterViewInit, inject } from '@angular/core';
+import { Component, Input, ViewChild, AfterViewInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { Store } from '@ngrx/store';
 import { NgbNav } from '@ng-bootstrap/ng-bootstrap';
 import { resetGeneSymbols, selectGeneSymbols } from 'app/gene-symbols/gene-symbols.state';
@@ -10,6 +10,7 @@ import { combineLatest, take } from 'rxjs';
   selector: 'gpf-genes-block',
   templateUrl: './genes-block.component.html',
   styleUrls: ['./genes-block.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class GenesBlockComponent implements AfterViewInit {

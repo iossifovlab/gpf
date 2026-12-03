@@ -1,4 +1,4 @@
-import { Component, HostListener, OnInit, inject } from '@angular/core';
+import { Component, HostListener, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { environment } from '../environments/environment';
 import { BnNgIdleService } from 'bn-ng-idle';
 import { UsersService } from './users/users.service';
@@ -29,6 +29,7 @@ function extractAuthParamsFromURL(): [string, string] {
   selector: 'gpf-root',
   templateUrl: './app.component.html',
   styleUrls: ['./app.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class AppComponent implements OnInit {

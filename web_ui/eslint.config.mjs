@@ -4,6 +4,9 @@ import onlyWarn from "eslint-plugin-only-warn";
 import jest from "eslint-plugin-jest";
 import typescriptEslint from "@typescript-eslint/eslint-plugin";
 import parser from "@angular-eslint/template-parser";
+import tsParser from "@typescript-eslint/parser";
+import angular from "@angular-eslint/eslint-plugin";
+import angularTemplate from "@angular-eslint/eslint-plugin-template";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import js from "@eslint/js";
@@ -16,6 +19,32 @@ const compat = new FlatCompat({
     recommendedConfig: js.configs.recommended,
     allConfig: js.configs.all
 });
+
+// @angular-eslint 22 removed the legacy "recommended" configs from its
+// plugins. These are the rule sets of plugin:@angular-eslint/recommended and
+// plugin:@angular-eslint/template/recommended in @angular-eslint 21.0.0. The
+// 22 ts-recommended set adds prefer-on-push-component-change-detection, which
+// this app does not adopt: its components keep ChangeDetectionStrategy.Eager.
+const angularRecommendedRules = {
+    "@angular-eslint/contextual-lifecycle": "error",
+    "@angular-eslint/no-empty-lifecycle-method": "error",
+    "@angular-eslint/no-input-rename": "error",
+    "@angular-eslint/no-inputs-metadata-property": "error",
+    "@angular-eslint/no-output-native": "error",
+    "@angular-eslint/no-output-on-prefix": "error",
+    "@angular-eslint/no-output-rename": "error",
+    "@angular-eslint/no-outputs-metadata-property": "error",
+    "@angular-eslint/prefer-inject": "error",
+    "@angular-eslint/prefer-standalone": "error",
+    "@angular-eslint/use-pipe-transform-interface": "error",
+    "@angular-eslint/use-lifecycle-interface": "warn",
+};
+const angularTemplateRecommendedRules = {
+    "@angular-eslint/template/banana-in-box": "error",
+    "@angular-eslint/template/eqeqeq": "error",
+    "@angular-eslint/template/no-negated-async": "error",
+    "@angular-eslint/template/prefer-control-flow": "error",
+};
 
 export default defineConfig([
   globalIgnores([
@@ -35,18 +64,21 @@ export default defineConfig([
     files: ["**/*.ts"],
 
     extends: compat.extends(
-        "plugin:@angular-eslint/template/process-inline-templates",
-        "plugin:@angular-eslint/recommended",
         "eslint:recommended",
         "plugin:@typescript-eslint/recommended",
         "plugin:@typescript-eslint/recommended-requiring-type-checking",
     ),
 
+    // plugin:@angular-eslint/template/process-inline-templates
+    processor: angularTemplate.processors["extract-inline-html"],
+
     plugins: {
         "@typescript-eslint": typescriptEslint,
+        "@angular-eslint": angular,
     },
 
     languageOptions: {
+        parser: tsParser,
         ecmaVersion: 5,
         sourceType: "script",
 
@@ -57,6 +89,7 @@ export default defineConfig([
     },
 
     rules: {
+        ...angularRecommendedRules,
         "@stylistic/no-trailing-spaces": "warn",
         "require-atomic-updates": "warn",
         "no-await-in-loop": "warn",
@@ -210,13 +243,16 @@ export default defineConfig([
     },
 }, {
     files: ["**/*.html"],
-    extends: compat.extends("plugin:@angular-eslint/template/recommended"),
+    // plugin:@angular-eslint/template/recommended
+    plugins: {
+        "@angular-eslint/template": angularTemplate,
+    },
 
     languageOptions: {
         parser: parser,
     },
 
-    rules: {},
+    rules: angularTemplateRecommendedRules,
 }, {
     files: ["**/*.html"],
     extends: compat.extends("plugin:prettier/recommended"),

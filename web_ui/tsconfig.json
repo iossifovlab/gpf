@@ -9,7 +9,10 @@
     "resolveJsonModule": true,
     "outDir": "./dist/out-tsc",
     "esModuleInterop": true,
-    "baseUrl": "src",
+    "paths": {
+      "app/*": ["./src/app/*"],
+      "environments/*": ["./src/environments/*"]
+    },
     "sourceMap": true,
     "declaration": true,
     "module": "ES2022",

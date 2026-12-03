@@ -1,4 +1,4 @@
-import { Output, EventEmitter, Input, Component } from '@angular/core';
+import { Output, EventEmitter, Input, Component, ChangeDetectionStrategy } from '@angular/core';
 import { GpfTableContentHeaderComponent } from '../../component/header.component';
 import { GpfTableSubheaderComponent } from '../../component/subheader.component';
 import { SortInfo } from '../../table.component';
@@ -8,6 +8,7 @@ import { environment } from '../../../../environments/environment';
   selector: 'gpf-table-view-header-cell',
   templateUrl: './header-cell.component.html',
   styleUrls: ['./header-cell.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class GpfTableHeaderCellComponent {

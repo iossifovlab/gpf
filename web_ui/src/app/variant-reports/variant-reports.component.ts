@@ -1,4 +1,14 @@
-import { Component, OnInit, HostListener, Pipe, PipeTransform, ViewChild, ElementRef, inject } from '@angular/core';
+import {
+  Component,
+  OnInit,
+  HostListener,
+  Pipe,
+  PipeTransform,
+  ViewChild,
+  ElementRef,
+  inject,
+  ChangeDetectionStrategy
+} from '@angular/core';
 import { VariantReportsService } from './variant-reports.service';
 import {
   VariantReport, FamilyCounter, PedigreeCounter, EffectTypeTable, DeNovoData, PedigreeTable, PeopleCounter
@@ -30,6 +40,7 @@ export class PeopleCounterRowPipe implements PipeTransform {
   selector: 'gpf-variant-reports',
   templateUrl: './variant-reports.component.html',
   styleUrls: ['./variant-reports.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class VariantReportsComponent implements OnInit {

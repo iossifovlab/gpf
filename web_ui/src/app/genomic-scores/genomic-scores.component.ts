@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, OnInit, Output, inject } from '@angular/core';
+import { Component, EventEmitter, Input, OnInit, Output, inject, ChangeDetectionStrategy } from '@angular/core';
 import { environment } from 'environments/environment';
 import { ReplaySubject} from 'rxjs';
 
@@ -15,6 +15,7 @@ import { NumberHistogram, CategoricalHistogram } from 'app/utils/histogram-types
   selector: 'gpf-genomic-scores',
   templateUrl: './genomic-scores.component.html',
   styleUrls: ['./genomic-scores.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class GenomicScoresComponent implements OnInit {

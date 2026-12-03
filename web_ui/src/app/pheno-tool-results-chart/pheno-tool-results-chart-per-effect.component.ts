@@ -1,10 +1,13 @@
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { PhenoToolResultsPerEffect } from '../pheno-tool/pheno-tool-results';
 import * as d3 from 'd3';
 
 @Component({
+  // An attribute selector: the host is an SVG or a table element.
+  // eslint-disable-next-line @angular-eslint/component-selector
   selector: '[gpf-pheno-tool-results-chart-per-effect]',
   templateUrl: './pheno-tool-results-chart-per-effect.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class PhenoToolResultsChartPerEffectComponent {

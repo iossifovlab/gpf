@@ -1,5 +1,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { Component, EventEmitter, Input, Output, OnChanges, SimpleChanges, HostListener } from '@angular/core';
+import {
+  Component,
+  EventEmitter,
+  Input,
+  Output,
+  OnChanges,
+  SimpleChanges,
+  HostListener,
+  ChangeDetectionStrategy
+} from '@angular/core';
 import { Gene, Transcript } from 'app/gene-browser/gene';
 import { GenePlotModel, GenePlotScaleState, GenePlotZoomHistory } from 'app/gene-plot/gene-plot';
 import { SummaryAllele, SummaryAllelesArray } from 'app/gene-browser/summary-variants';
@@ -10,6 +19,7 @@ import * as draw from 'app/utils/svg-drawing';
   selector: 'gpf-gene-plot',
   templateUrl: './gene-plot.component.html',
   styleUrls: ['./gene-plot.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class GenePlotComponent implements OnChanges {

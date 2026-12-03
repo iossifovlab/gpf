@@ -1,4 +1,13 @@
-import { Component, OnInit, Input, Output, EventEmitter, Pipe, PipeTransform } from '@angular/core';
+import {
+  Component,
+  OnInit,
+  Input,
+  Output,
+  EventEmitter,
+  Pipe,
+  PipeTransform,
+  ChangeDetectionStrategy
+} from '@angular/core';
 
 @Pipe({
   name: 'displayName',
@@ -13,6 +22,7 @@ export class DisplayNamePipe implements PipeTransform {
 @Component({
   selector: 'gpf-checkbox-list',
   templateUrl: './checkbox-list.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class CheckboxListComponent implements OnInit {

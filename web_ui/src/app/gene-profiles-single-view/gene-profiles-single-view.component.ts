@@ -1,4 +1,13 @@
-import { Component, ElementRef, HostListener, Input, OnInit, ViewChild, inject } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  HostListener,
+  Input,
+  OnInit,
+  ViewChild,
+  inject,
+  ChangeDetectionStrategy
+} from '@angular/core';
 import {
   GeneProfilesDatasetPersonSet, GeneProfilesDatasetStatistic, GeneProfilesGene,
   GeneProfilesGeneScores, GeneProfilesSingleViewConfig, GeneProfilesEffectType
@@ -31,6 +40,7 @@ import { formatValue } from 'app/utils/format-value';
   selector: 'gpf-gene-profiles-single-view',
   templateUrl: './gene-profiles-single-view.component.html',
   styleUrls: ['./gene-profiles-single-view.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class GeneProfileSingleViewComponent implements OnInit {

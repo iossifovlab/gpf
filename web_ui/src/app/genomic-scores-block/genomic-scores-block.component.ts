@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { GenomicScoresBlockService } from './genomic-scores-block.service';
 import { Store} from '@ngrx/store';
 import {
@@ -19,6 +19,7 @@ import { GenomicScore } from './genomic-scores-block';
   selector: 'gpf-genomic-scores-block',
   templateUrl: './genomic-scores-block.component.html',
   styleUrls: ['./genomic-scores-block.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class GenomicScoresBlockComponent implements OnInit {

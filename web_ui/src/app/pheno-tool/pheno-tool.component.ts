@@ -1,4 +1,4 @@
-import { Component, HostListener, OnDestroy, OnInit, inject } from '@angular/core';
+import { Component, HostListener, OnDestroy, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { Dataset } from '../datasets/datasets';
 import { FullscreenLoadingService } from '../fullscreen-loading/fullscreen-loading.service';
 import { PhenoToolService } from './pheno-tool.service';
@@ -35,6 +35,7 @@ import { selectGenomicScores } from 'app/genomic-scores-block/genomic-scores-blo
   selector: 'gpf-pheno-tool',
   templateUrl: './pheno-tool.component.html',
   styleUrls: ['./pheno-tool.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class PhenoToolComponent implements OnInit, OnDestroy {

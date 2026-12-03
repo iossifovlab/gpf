@@ -6,7 +6,7 @@
   <gpf-continuous-filter
     [datasetId]="datasetId"
     [continuousFilter]="continuousFilter"
-    [measureName]="selectedMeasure?.name"
+    [measureName]="$safeNavigationMigration(selectedMeasure?.name)"
     [isFamilyFilters]="isFamilyFilters"
     id="continuous-filter">
   </gpf-continuous-filter>

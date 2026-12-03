@@ -1,4 +1,13 @@
-import { Component, OnInit, Input, ViewChild, ElementRef, ChangeDetectorRef, inject } from '@angular/core';
+import {
+  Component,
+  OnInit,
+  Input,
+  ViewChild,
+  ElementRef,
+  ChangeDetectorRef,
+  inject,
+  ChangeDetectionStrategy
+} from '@angular/core';
 import { QueryService } from '../query/query.service';
 import { NgbDropdown, NgbTooltip } from '@ng-bootstrap/ng-bootstrap';
 import { UsersService } from '../users/users.service';
@@ -11,6 +20,7 @@ import { UserInfo } from 'app/users/users';
   selector: 'gpf-save-query',
   templateUrl: './save-query.component.html',
   styleUrls: ['./save-query.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class SaveQueryComponent implements OnInit {

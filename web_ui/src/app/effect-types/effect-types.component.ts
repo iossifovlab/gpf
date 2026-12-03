@@ -1,4 +1,4 @@
-import { Component, OnInit, Input, inject } from '@angular/core';
+import { Component, OnInit, Input, inject, ChangeDetectionStrategy } from '@angular/core';
 import {
   CODING, NONCODING, CNV, ALL, LGDS,
   NONSYNONYMOUS, UTRS
@@ -13,6 +13,7 @@ import { setErrors, resetErrors } from 'app/common/errors.state';
   selector: 'gpf-effect-types',
   templateUrl: './effect-types.component.html',
   styleUrls: ['./effect-types.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class EffectTypesComponent implements OnInit {

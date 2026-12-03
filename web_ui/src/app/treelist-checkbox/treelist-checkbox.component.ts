@@ -1,10 +1,20 @@
-import { Component, EventEmitter, Input, OnChanges, OnInit, Output, inject } from '@angular/core';
+import {
+  Component,
+  EventEmitter,
+  Input,
+  OnChanges,
+  OnInit,
+  Output,
+  inject,
+  ChangeDetectionStrategy
+} from '@angular/core';
 import { DatasetNode } from 'app/dataset-node/dataset-node';
 import { DatasetsTreeService } from 'app/datasets/datasets-tree.service';
 @Component({
   selector: 'gpf-treelist-checkbox',
   templateUrl: './treelist-checkbox.component.html',
   styleUrls: ['./treelist-checkbox.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class StudyFiltersTreeComponent implements OnInit, OnChanges {

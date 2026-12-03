@@ -1,6 +1,7 @@
 import {
   ContentChild, ViewChildren, ViewChild, HostListener, Input, Component, ContentChildren, QueryList,
-  AfterViewChecked, ElementRef, ChangeDetectorRef, OnChanges, SimpleChanges, inject
+  AfterViewChecked, ElementRef, ChangeDetectorRef, OnChanges, SimpleChanges, inject,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { GpfTableColumnComponent } from './component/column.component';
 import { GpfTableSubheaderComponent, SortableTableRow } from './component/subheader.component';
@@ -17,6 +18,7 @@ export class SortInfo {
   selector: 'gpf-table',
   templateUrl: './table.component.html',
   styleUrls: ['./table.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class GpfTableComponent implements OnChanges, AfterViewChecked {

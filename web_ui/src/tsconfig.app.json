@@ -2,12 +2,15 @@
   "extends": "../tsconfig.json",
   "compilerOptions": {
     "outDir": "../out-tsc/app",
-    "baseUrl": "./",
     "module": "ES2022"
   },
-  "exclude": [
-    "node_modules",
-    "**/*.spec.ts",
-    "**/_test-helpers/**"
-  ]
+  "exclude": ["node_modules", "**/*.spec.ts", "**/_test-helpers/**"],
+  "angularCompilerOptions": {
+    "extendedDiagnostics": {
+      "checks": {
+        "nullishCoalescingNotNullable": "suppress",
+        "optionalChainNotNullable": "suppress"
+      }
+    }
+  }
 }

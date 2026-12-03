@@ -1,4 +1,4 @@
-import { Component, ElementRef, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
+import { Component, ElementRef, OnDestroy, OnInit, ViewChild, inject, ChangeDetectionStrategy } from '@angular/core';
 import { GeneSetsService } from './gene-sets.service';
 import {
   GeneSetsCollection,
@@ -25,6 +25,7 @@ import { resetErrors, setErrors } from 'app/common/errors.state';
   selector: 'gpf-gene-sets',
   templateUrl: './gene-sets.component.html',
   styleUrls: ['./gene-sets.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class GeneSetsComponent implements OnInit, OnDestroy {

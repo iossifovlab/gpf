@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { DatasetsService } from '../datasets/datasets.service';
 import { switchMap, take } from 'rxjs/operators';
 import { Store } from '@ngrx/store';
@@ -11,6 +11,7 @@ import { UsersService } from 'app/users/users.service';
   selector: 'gpf-dataset-description',
   templateUrl: './dataset-description.component.html',
   styleUrls: ['./dataset-description.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class DatasetDescriptionComponent implements OnInit {

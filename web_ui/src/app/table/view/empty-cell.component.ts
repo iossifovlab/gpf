@@ -1,10 +1,11 @@
-import { Input, Component, ViewContainerRef, AfterViewInit, inject } from '@angular/core';
+import { Input, Component, ViewContainerRef, AfterViewInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { GpfTableColumnComponent } from '../component/column.component';
 import { ResizeService } from '../resize.service';
 
 @Component({
   selector: 'gpf-table-view-empty-cell',
   template: '',
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class GpfTableEmptyCellComponent implements AfterViewInit {

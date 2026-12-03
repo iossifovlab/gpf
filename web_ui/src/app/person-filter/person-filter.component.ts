@@ -1,4 +1,13 @@
-import { Component, EventEmitter, Input, OnDestroy, OnInit, Output, inject } from '@angular/core';
+import {
+  Component,
+  EventEmitter,
+  Input,
+  OnDestroy,
+  OnInit,
+  Output,
+  inject,
+  ChangeDetectionStrategy
+} from '@angular/core';
 import { Store } from '@ngrx/store';
 import { resetErrors, setErrors } from 'app/common/errors.state';
 import { MeasureHistogram } from 'app/measures/measures';
@@ -12,6 +21,7 @@ import { ReplaySubject } from 'rxjs';
   selector: 'gpf-person-filter',
   templateUrl: './person-filter.component.html',
   styleUrl: './person-filter.component.css',
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class PersonFilterComponent implements OnInit, OnDestroy {

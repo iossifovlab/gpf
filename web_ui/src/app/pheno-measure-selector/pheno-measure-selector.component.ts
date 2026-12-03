@@ -7,7 +7,8 @@ import {
   ElementRef,
   ViewChild,
   HostListener,
-  inject
+  inject,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { MeasuresService } from '../measures/measures.service';
 import { ContinuousMeasure } from '../measures/measures';
@@ -19,6 +20,7 @@ import { Subscription } from 'rxjs';
   selector: 'gpf-pheno-measure-selector',
   templateUrl: './pheno-measure-selector.component.html',
   styleUrls: ['./pheno-measure-selector.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class PhenoMeasureSelectorComponent implements OnChanges {

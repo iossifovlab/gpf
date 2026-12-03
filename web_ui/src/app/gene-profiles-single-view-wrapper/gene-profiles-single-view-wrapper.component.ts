@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, Input, OnInit, inject } from '@angular/core';
+import { AfterViewInit, Component, Input, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { GeneProfilesService } from 'app/gene-profiles-block/gene-profiles.service';
 import { GeneProfilesSingleViewConfig } from 'app/gene-profiles-single-view/gene-profiles-single-view';
@@ -9,6 +9,7 @@ import { Location } from '@angular/common';
   selector: 'gpf-gene-profiles-single-view-wrapper',
   templateUrl: './gene-profiles-single-view-wrapper.component.html',
   styleUrls: ['./gene-profiles-single-view-wrapper.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class GeneProfileSingleViewWrapperComponent implements OnInit, AfterViewInit {

@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { Router } from '@angular/router';
 import { QueryService } from '../query/query.service';
 import { UsersService } from '../users/users.service';
@@ -18,6 +18,7 @@ export class UserSavedQuery {
   selector: 'gpf-user-profile',
   templateUrl: './user-profile.component.html',
   styleUrls: ['./user-profile.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class UserProfileComponent implements OnInit {

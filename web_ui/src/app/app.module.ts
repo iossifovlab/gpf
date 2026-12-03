@@ -2,7 +2,7 @@
 import { BrowserModule } from '@angular/platform-browser';
 import { NgModule, ErrorHandler, provideZoneChangeDetection } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { HTTP_INTERCEPTORS, provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
+import { HTTP_INTERCEPTORS, provideHttpClient, withInterceptorsFromDi, withXhr } from '@angular/common/http';
 import { NgbModule } from '@ng-bootstrap/ng-bootstrap';
 import { AppComponent } from './app.component';
 import { DatasetsService } from './datasets/datasets.service';
@@ -498,6 +498,6 @@ bootstrap: [AppComponent], imports: [BrowserModule,
     provide: UrlSerializer,
     useClass: CustomUrlSerializer
   },
-  provideHttpClient(withInterceptorsFromDi()),
+  provideHttpClient(withXhr(), withInterceptorsFromDi()),
 ] })
 export class AppModule { }

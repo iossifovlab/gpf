@@ -1,4 +1,4 @@
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { LegendItem } from 'app/variant-reports/variant-reports';
 import { environment } from 'environments/environment';
 
@@ -6,6 +6,7 @@ import { environment } from 'environments/environment';
   selector: 'gpf-legend',
   templateUrl: './legend.component.html',
   styleUrls: ['./legend.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class LegendComponent {

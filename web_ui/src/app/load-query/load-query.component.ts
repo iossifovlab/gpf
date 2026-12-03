@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { QueryService } from '../query/query.service';
 import { take } from 'rxjs/operators';
@@ -40,6 +40,7 @@ const PAGE_TYPE_TO_NAVIGATE = {
 @Component({
   selector: 'gpf-load-query',
   templateUrl: './load-query.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class LoadQueryComponent implements OnInit {

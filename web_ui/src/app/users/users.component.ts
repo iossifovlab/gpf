@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { UsersService } from './users.service';
 import { ConfigService } from '../config/config.service';
 import { AuthService } from 'app/auth.service';
@@ -10,6 +10,7 @@ import { UserInfo } from './users';
   selector: 'gpf-users',
   templateUrl: './users.component.html',
   styleUrls: ['./users.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class UsersComponent implements OnInit {

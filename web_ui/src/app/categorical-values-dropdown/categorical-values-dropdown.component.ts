@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, OnInit, Output } from '@angular/core';
+import { Component, EventEmitter, Input, OnInit, Output, ChangeDetectionStrategy } from '@angular/core';
 import { CategoricalHistogram } from 'app/utils/histogram-types';
 import { debounceTime, distinctUntilChanged, Subject } from 'rxjs';
 
@@ -6,6 +6,7 @@ import { debounceTime, distinctUntilChanged, Subject } from 'rxjs';
   selector: 'gpf-categorical-values-dropdown',
   templateUrl: './categorical-values-dropdown.component.html',
   styleUrl: './categorical-values-dropdown.component.css',
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class CategoricalValuesDropdownComponent implements OnInit {

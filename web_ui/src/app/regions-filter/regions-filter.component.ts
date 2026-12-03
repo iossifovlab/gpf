@@ -1,5 +1,14 @@
 import { RegionsFilter } from './regions-filter';
-import { Component, ElementRef, Input, OnInit, ViewChild, OnDestroy, inject } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  Input,
+  OnInit,
+  ViewChild,
+  OnDestroy,
+  inject,
+  ChangeDetectionStrategy
+} from '@angular/core';
 import { Store } from '@ngrx/store';
 import { selectRegionsFilters, setRegionsFilters } from './regions-filter.state';
 import { take } from 'rxjs';
@@ -9,6 +18,7 @@ import { resetErrors, setErrors } from 'app/common/errors.state';
 @Component({
   selector: 'gpf-regions-filter',
   templateUrl: './regions-filter.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class RegionsFilterComponent implements OnInit, OnDestroy {
