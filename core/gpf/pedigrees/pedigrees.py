@@ -259,83 +259,26 @@ class FamilyConnections:
         all_vertices: frozenset[IndividualGroup] = \
             frozenset(individuals | mating_units | sibship_units)
 
-        # Ea-: individuals of same rank should not intersect
-        same_rank_edges: set[tuple[IndividualGroup, IndividualGroup]] = {
-            (i1, i2)
-            for i1 in individuals
-            for i2 in individuals
-            if i1 is not i2 and i1.rank is i2.rank
-        }
-        # Allow intersection of individuals who have the same mate. This allows
-        # drawing of pedigrees with the curved link when there is a person
-        # with more than 2 mates.
-        multiple_partners_edges: set[
-                tuple[IndividualGroup, IndividualGroup]] = {
-            (i1, i2)
-            for i1 in individuals
-            for i2 in [m.other_parent(i1) for m in i1.mating_units]
-            if len(i1.mating_units) > 2
-        }
-        same_rank_edges -= multiple_partners_edges
-
-        # Eb+: mating units and individuals in them should intersect
-        mating_edges = {
-            (i, m)
-            for i in individuals
-            for m in mating_units
-            if i.individual_set().issubset(m.individual_set())
-        }
-        # Eb-: and no others of the same rank should intersect
-        same_generation_not_mates = {
-            (i, m)
-            for i in individuals
-            for m in mating_units
-            if i.generation_ranks() == m.generation_ranks()
-        }
-        same_generation_not_mates = same_generation_not_mates - mating_edges
-
-        # Ec+: sibship units and individuals in them should intersect
-        sibship_edges = {
-            (i, s)
-            for i in individuals
-            for s in sibship_units
-            if i.individual_set().issubset(s.individual_set())
-        }
-        # Ec-: and no others of the same rank should intersect
-        same_generation_not_siblings = {
-            (i, s)
-            for i in individuals
-            for s in sibship_units
-            if i.parents is not None
-            and i.generation_ranks() == s.generation_ranks()
-        }
-        same_generation_not_siblings = (
-            same_generation_not_siblings - sibship_edges
-        )
+        same_rank_edges = _same_rank_edges(individuals)
+        mating_edges, same_generation_not_mates = _mating_edges(
+            individuals, mating_units)
+        sibship_edges, same_generation_not_siblings = _sibship_edges(
+            individuals, sibship_units)
 
         # Ed+: mating units and corresponding sibships should intersect
-        mates_siblings_edges = {
+        mates_siblings_edges: set[_Edge] = {
             (m, s)
             for m in mating_units
             for s in sibship_units
             if (m.children.individual_set() is s.individual_set())
         }
 
-        # Ee-: mating units and sibship or mating units of different ranks
-        # should not intersect
-        intergenerational_edges = {
-            (m, a)
-            for m in mating_units
-            for a in sibship_units | mating_units
-            if (m.generation_ranks() & a.generation_ranks() == set())
-            and (m.individual_set() & a.individual_set() == set())
-            # this check seems redundant
-        }
-        intergenerational_edges -= mates_siblings_edges
+        intergenerational_edges = _intergenerational_edges(
+            mating_units, sibship_units, mates_siblings_edges)
 
-        required_set: frozenset[tuple[IndividualGroup, IndividualGroup]] = \
+        required_set: frozenset[_Edge] = \
             frozenset(mating_edges | sibship_edges | mates_siblings_edges)
-        forbidden_set: set[tuple[IndividualGroup, IndividualGroup]] = \
+        forbidden_set: set[_Edge] = \
             same_rank_edges.union(same_generation_not_mates).union(
                     same_generation_not_siblings).union(
                         intergenerational_edges)
@@ -390,6 +333,97 @@ class FamilyConnections:
 
     def get_sibship_units(self) -> set[SibshipUnit]:
         return {mu.children for mu in self.id_to_mating_unit.values()}
+
+
+_Edge = tuple["IndividualGroup", "IndividualGroup"]
+
+
+def _same_rank_edges(individuals: set[Individual]) -> set[_Edge]:
+    """Return the forbidden edges between individuals of the same rank."""
+    # Ea-: individuals of same rank should not intersect
+    same_rank_edges: set[_Edge] = {
+        (i1, i2)
+        for i1 in individuals
+        for i2 in individuals
+        if i1 is not i2 and i1.rank is i2.rank
+    }
+    # Allow intersection of individuals who have the same mate. This allows
+    # drawing of pedigrees with the curved link when there is a person
+    # with more than 2 mates.
+    multiple_partners_edges: set[_Edge] = {
+        (i1, i2)
+        for i1 in individuals
+        for i2 in [m.other_parent(i1) for m in i1.mating_units]
+        if len(i1.mating_units) > 2
+    }
+    same_rank_edges -= multiple_partners_edges
+    return same_rank_edges
+
+
+def _mating_edges(
+    individuals: set[Individual],
+    mating_units: set[MatingUnit],
+) -> tuple[set[_Edge], set[_Edge]]:
+    """Return the required and the forbidden individual-mating edges."""
+    # Eb+: mating units and individuals in them should intersect
+    mating_edges: set[_Edge] = {
+        (i, m)
+        for i in individuals
+        for m in mating_units
+        if i.individual_set().issubset(m.individual_set())
+    }
+    # Eb-: and no others of the same rank should intersect
+    same_generation_not_mates: set[_Edge] = {
+        (i, m)
+        for i in individuals
+        for m in mating_units
+        if i.generation_ranks() == m.generation_ranks()
+    }
+    return mating_edges, same_generation_not_mates - mating_edges
+
+
+def _sibship_edges(
+    individuals: set[Individual],
+    sibship_units: set[SibshipUnit],
+) -> tuple[set[_Edge], set[_Edge]]:
+    """Return the required and the forbidden individual-sibship edges."""
+    # Ec+: sibship units and individuals in them should intersect
+    sibship_edges: set[_Edge] = {
+        (i, s)
+        for i in individuals
+        for s in sibship_units
+        if i.individual_set().issubset(s.individual_set())
+    }
+    # Ec-: and no others of the same rank should intersect
+    same_generation_not_siblings: set[_Edge] = {
+        (i, s)
+        for i in individuals
+        for s in sibship_units
+        if i.parents is not None
+        and i.generation_ranks() == s.generation_ranks()
+    }
+    return sibship_edges, same_generation_not_siblings - sibship_edges
+
+
+def _intergenerational_edges(
+    mating_units: set[MatingUnit],
+    sibship_units: set[SibshipUnit],
+    mates_siblings_edges: set[_Edge],
+) -> set[_Edge]:
+    """Return the forbidden edges between units of different ranks."""
+    # Ee-: mating units and sibship or mating units of different ranks
+    # should not intersect
+    others: set[SibshipUnit | MatingUnit] = sibship_units | mating_units
+    intergenerational_edges: set[_Edge] = {
+        (m, a)
+        for m in mating_units
+        for a in others
+        if (m.generation_ranks() & a.generation_ranks() == set())
+        and (m.individual_set() & a.individual_set() == set())
+        # this check seems redundant
+    }
+    intergenerational_edges -= mates_siblings_edges
+    return intergenerational_edges
 
 
 class IndividualGroup(abc.ABC):

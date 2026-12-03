@@ -815,10 +815,7 @@ class PersonSetCollection:
 
         return result_queries
 
-    def transform_ps_query_to_attribute_queries(
-        self, query: PSCQuery,
-    ) -> dict[str, str]:
-        """Transform person set collection query into query variants."""
+    def _check_query_supported(self, query: PSCQuery) -> None:
         if query.psc_id != self.id:
             raise ValueError(
                 f"Query for PersonSetCollection {query.psc_id} "
@@ -828,6 +825,25 @@ class PersonSetCollection:
                 "Cannot create attribute queries for fields that are not from "
                 "the pedigree!",
             )
+
+    def _collect_attribute_values(
+        self, selected_ps_ids: set[str],
+    ) -> dict[str, set[str]]:
+        fields = [s.source for s in self.config.sources]
+        result: dict[str, set[str]] = defaultdict(set)
+        for ps_id in selected_ps_ids:
+            for field, value in zip(
+                    fields,
+                    self.person_sets[ps_id].values,
+                    strict=True):
+                result[field].add(str(value))
+        return result
+
+    def transform_ps_query_to_attribute_queries(
+        self, query: PSCQuery,
+    ) -> dict[str, str]:
+        """Transform person set collection query into query variants."""
+        self._check_query_supported(query)
 
         selected_ps_ids = self.get_query_person_set_ids(query)
 
@@ -855,13 +871,7 @@ class PersonSetCollection:
                 "in the collection!",
             )
 
-        result = defaultdict(set)
-        for ps_id in selected_ps_ids:
-            for field, value in zip(
-                    [s.source for s in self.config.sources],
-                    self.person_sets[ps_id].values,
-                    strict=True):
-                result[field].add(str(value))
+        result = self._collect_attribute_values(selected_ps_ids)
 
         # The current QueryVariants implementation supports only separate
         # attribute queries for role, status and sex. Creating a person

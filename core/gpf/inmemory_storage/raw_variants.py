@@ -211,23 +211,17 @@ class RawFamilyVariants(abc.ABC):
         if effect_types is None:
             assert genes is not None
             result = [ge for ge in gene_effects if ge.symbol in genes]
-            if result:
-                v.matched_gene_effects = result
-                return True
         elif genes is None:
             result = [ge for ge in gene_effects if ge.effect in effect_types]
-            if result:
-                v.matched_gene_effects = result
-                return True
         else:
             result = [
                 ge
                 for ge in gene_effects
                 if ge.effect in effect_types and ge.symbol in genes
             ]
-            if result:
-                v.matched_gene_effects = result
-                return True
+        if result:
+            v.matched_gene_effects = result
+            return True
         return False
 
     @staticmethod
@@ -404,7 +398,7 @@ class RawFamilyVariants(abc.ABC):
                 allele, [("af_allele_count", (0, 1))]):
             return False
 
-        if (genes is not None or effect_types is not None) and \
+        if not (genes is effect_types is None) and \
                 not cls.filter_gene_effects(allele, effect_types, genes):
             return False
         if variant_type is not None:
