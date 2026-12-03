@@ -29,7 +29,9 @@ export class StudyFiltersTreeComponent implements OnInit, OnChanges {
   public selectedStudies: Set<string>;
 
   public ngOnInit(): void {
-    this.selectedStudies?.clear();
+    // Drop only the '' placeholder that onNavChange() adds. A clear() here would also
+    // drop the study filters that the parent restored from the state.
+    this.selectedStudies?.delete('');
     this.updateFilterStates(this.data);
   }
 

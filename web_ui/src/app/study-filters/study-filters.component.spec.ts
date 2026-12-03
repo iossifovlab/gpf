@@ -1,5 +1,5 @@
-import { ComponentFixture, TestBed, waitForAsync, fakeAsync, flush } from '@angular/core/testing';
-import { Observable, of } from 'rxjs';
+import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
+import { Observable, of, Subject } from 'rxjs';
 import { StudyFiltersComponent } from './study-filters.component';
 import { NgbNav, NgbNavModule, NgbModule } from '@ng-bootstrap/ng-bootstrap';
 import { RemoveButtonComponent } from 'app/remove-button/remove-button.component';
@@ -18,8 +18,9 @@ import { DatasetsTreeService } from 'app/datasets/datasets-tree.service';
 import { Store, StoreModule } from '@ngrx/store';
 import { studyTypesReducer } from 'app/study-types/study-types.state';
 import { Dataset, GeneBrowser, PersonSet, PersonSetCollection, PersonSetCollections } from 'app/datasets/datasets';
-import { CUSTOM_ELEMENTS_SCHEMA } from '@angular/core';
+import { CUSTOM_ELEMENTS_SCHEMA, provideZoneChangeDetection } from '@angular/core';
 import { resetStudyFilters, setStudyFilters } from './study-filters.state';
+import { StudyFiltersTreeComponent } from 'app/treelist-checkbox/treelist-checkbox.component';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const datasetConfigMock: any = {
@@ -105,6 +106,28 @@ class MockDatasetsTreeService {
   }
 }
 
+class SearchingDatasetsTreeService {
+  public findNodeById(node: DatasetNode, id: string): DatasetNode | undefined {
+    if (node.dataset.id === id) {
+      return node;
+    }
+    for (const child of node.children) {
+      const found = this.findNodeById(child, id);
+      if (found) {
+        return found;
+      }
+    }
+    return undefined;
+  }
+}
+
+function childStudyOf(parentId: string, id: string): Dataset {
+  return new Dataset(
+    id, id, [parentId], false, [], [], [], null, false, false, false, false,
+    {enabled: false}, null, null, null, null, false, false, false, false,
+  );
+}
+
 describe('StudyFiltersComponent', () => {
   let component: StudyFiltersComponent;
   let fixture: ComponentFixture<StudyFiltersComponent>;
@@ -172,20 +195,6 @@ describe('StudyFiltersComponent', () => {
     ));
   });
 
-  it('should get study filters from state', fakeAsync(() => {
-    const updateStateSpy = jest.spyOn(component, 'updateState');
-
-    // Ensure dataset is set before ngOnInit
-    component.dataset = datasetMock;
-    jest.spyOn(store, 'select').mockReturnValue(of(['studyFilter1', 'studyFilter2']));
-
-    component.ngOnInit();
-    flush();
-
-    expect(component.showStudyFilters).toBe(true);
-    expect(updateStateSpy).toHaveBeenCalledWith(new Set(['studyFilter1', 'studyFilter2']));
-  }));
-
   it('should update state', () => {
     const dispatchSpy = jest.spyOn(store, 'dispatch');
     component.updateState(new Set(['studyFilter1', 'studyFilter2']));
@@ -206,5 +215,130 @@ describe('StudyFiltersComponent', () => {
 
     component.onNavChange();
     expect(component.selectedStudies).toStrictEqual(new Set(['studyFilter1', 'studyFilter2', '']));
+  });
+});
+
+describe('StudyFiltersComponent restore of saved study filters', () => {
+  let store: Store;
+  const datasetsServiceStub = { getDatasetsObservable: jest.fn<Observable<Dataset[]>, []>() };
+
+  beforeEach(async() => {
+    await TestBed.configureTestingModule({
+      // The real tree of checkboxes takes part in the restore, so the tests declare it.
+      declarations: [StudyFiltersComponent, StudyFiltersTreeComponent],
+      providers: [
+        // The app runs with zone change detection (app.module.ts), so the tests do too.
+        provideZoneChangeDetection(),
+        { provide: DatasetsService, useValue: datasetsServiceStub },
+        { provide: DatasetsTreeService, useValue: new SearchingDatasetsTreeService() },
+        { provide: APP_BASE_HREF, useValue: '' },
+        provideHttpClientTesting()
+      ],
+      imports: [
+        NgbNavModule,
+        FormsModule,
+        StoreModule.forRoot({studyFilters: studyTypesReducer}),
+      ],
+      schemas: [CUSTOM_ELEMENTS_SCHEMA],
+    }).compileComponents();
+
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+    store = TestBed.inject(Store);
+    jest.spyOn(store, 'dispatch').mockImplementation();
+  });
+
+  function createComponent(
+    datasets$: Observable<Dataset[]>,
+    savedStudyFilters: string[] | null,
+  ): ComponentFixture<StudyFiltersComponent> {
+    datasetsServiceStub.getDatasetsObservable.mockReturnValue(datasets$);
+    jest.spyOn(store, 'select').mockReturnValue(of(savedStudyFilters));
+    const fixture = TestBed.createComponent(StudyFiltersComponent);
+    fixture.componentInstance.dataset = datasetMock;
+    return fixture;
+  }
+
+  it('restores saved study filters when the datasets arrive after ngOnInit', () => {
+    const datasets$ = new Subject<Dataset[]>();
+    const fixture = createComponent(datasets$, ['studyFilter1', 'studyFilter2']);
+    const component = fixture.componentInstance;
+    const updateStateSpy = jest.spyOn(component, 'updateState');
+
+    fixture.detectChanges();
+    datasets$.next([datasetMock, datasetMock2]);
+    // The tab bar renders after the first change detection, and master already raises
+    // NG0100 for that case (#1530). Skip checkNoChanges in this step only.
+    fixture.detectChanges(false);
+
+    expect(updateStateSpy).toHaveBeenCalledTimes(1);
+    expect(updateStateSpy).toHaveBeenCalledWith(new Set(['studyFilter1', 'studyFilter2']));
+    expect(component.ngbNav.activeId).toBe('studies');
+  });
+
+  it('restores saved study filters when the datasets arrive before ngOnInit', () => {
+    const fixture = createComponent(of([datasetMock, datasetMock2]), ['studyFilter1', 'studyFilter2']);
+    const component = fixture.componentInstance;
+    const updateStateSpy = jest.spyOn(component, 'updateState');
+
+    fixture.detectChanges();
+
+    expect(updateStateSpy).toHaveBeenCalledTimes(1);
+    expect(updateStateSpy).toHaveBeenCalledWith(new Set(['studyFilter1', 'studyFilter2']));
+    expect(component.ngbNav.activeId).toBe('studies');
+  });
+
+  it('keeps the restored study filters selected in the tree of checkboxes', async() => {
+    const studies = ['study1', 'study2', 'study3'].map(id => childStudyOf(datasetMock.id, id));
+    const fixture = createComponent(of([datasetMock, ...studies]), ['study1', 'study2']);
+    const component = fixture.componentInstance;
+
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(component.selectedStudies).toStrictEqual(new Set(['study1', 'study2']));
+    const checkbox = (id: string): HTMLInputElement =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>(`input[id='${id}']`);
+    expect(checkbox('study1').checked).toBe(true);
+    expect(checkbox('study2').checked).toBe(true);
+    expect(checkbox('study3').checked).toBe(false);
+  });
+
+  it('adds a new study to the restored study filters', () => {
+    const studies = ['study1', 'study2', 'study3'].map(id => childStudyOf(datasetMock.id, id));
+    const fixture = createComponent(of([datasetMock, ...studies]), ['study1', 'study2']);
+    const dispatchSpy = jest.spyOn(store, 'dispatch');
+    fixture.detectChanges();
+
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>('input[id=\'study3\']').click();
+
+    expect(dispatchSpy).toHaveBeenCalledWith(
+      setStudyFilters({ studyFilters: ['study1', 'study2', 'study3'] })
+    );
+  });
+
+  it('starts with no selected studies after a switch to the studies tab', () => {
+    const studies = ['study1', 'study2', 'study3'].map(id => childStudyOf(datasetMock.id, id));
+    const fixture = createComponent(of([datasetMock, ...studies]), []);
+    fixture.detectChanges();
+
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>('#study-names a').click();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.ngbNav.activeId).toBe('studies');
+    expect(fixture.componentInstance.selectedStudies).toStrictEqual(new Set());
+  });
+
+  it.each([
+    ['empty', []],
+    ['null', null],
+  ])('starts on the all studies tab when the saved study filters are %s', (_, savedStudyFilters: string[] | null) => {
+    const fixture = createComponent(of([datasetMock, datasetMock2]), savedStudyFilters);
+    const component = fixture.componentInstance;
+    const updateStateSpy = jest.spyOn(component, 'updateState');
+
+    fixture.detectChanges();
+
+    expect(updateStateSpy).not.toHaveBeenCalled();
+    expect(component.ngbNav.activeId).toBe('allStudies');
   });
 });

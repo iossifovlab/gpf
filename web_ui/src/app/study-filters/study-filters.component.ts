@@ -41,7 +41,7 @@ export class StudyFiltersComponent extends ComponentValidator implements OnInit,
     this.store = store;
   }
 
-  public showStudyFilters = false;
+  public activeNavId: string | undefined = undefined;
 
   public ngOnInit(): void {
     super.ngOnInit();
@@ -62,13 +62,8 @@ export class StudyFiltersComponent extends ComponentValidator implements OnInit,
     this.store.select(selectStudyFilters).pipe(take(1)).subscribe((studyFilters: string[]) => {
       // restore state
       if ((studyFilters?.length ?? 0) !== 0) {
-        setTimeout(() => {
-          if (this.showStudyFilters === false) {
-            this.showStudyFilters = true;
-            this.ngbNav.select('studies');
-            this.updateState(new Set(studyFilters));
-          }
-        }, 200);
+        this.activeNavId = 'studies';
+        this.updateState(new Set(studyFilters));
       }
     });
   }
