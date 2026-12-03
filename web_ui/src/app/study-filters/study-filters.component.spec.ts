@@ -262,19 +262,11 @@ describe('StudyFiltersComponent restore of saved study filters', () => {
     expect(component.ngbNav.activeId).toBe('studies');
   });
 
-  it('starts on the all studies tab when no study filters are saved', () => {
-    const fixture = createComponent(of([datasetMock, datasetMock2]), []);
-    const component = fixture.componentInstance;
-    const updateStateSpy = jest.spyOn(component, 'updateState');
-
-    fixture.detectChanges();
-
-    expect(updateStateSpy).not.toHaveBeenCalled();
-    expect(component.ngbNav.activeId).toBe('allStudies');
-  });
-
-  it('starts on the all studies tab when the saved study filters are null', () => {
-    const fixture = createComponent(of([datasetMock, datasetMock2]), null);
+  it.each([
+    ['empty', []],
+    ['null', null],
+  ])('starts on the all studies tab when the saved study filters are %s', (_, savedStudyFilters: string[] | null) => {
+    const fixture = createComponent(of([datasetMock, datasetMock2]), savedStudyFilters);
     const component = fixture.componentInstance;
     const updateStateSpy = jest.spyOn(component, 'updateState');
 
