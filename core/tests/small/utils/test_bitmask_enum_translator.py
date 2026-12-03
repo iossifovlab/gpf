@@ -152,12 +152,23 @@ def test_empty_partition_raises_from_max() -> None:
         BitmaskEnumTranslator(main_enum_type=M, partition_by_enum_type=PEmpty)
 
 
-def test_negative_main_value_raises_math_domain_error() -> None:
+def test_negative_main_value_raises_invalid_bitmask_value() -> None:
     class MNeg(Enum):
         A = -1
 
-    with pytest.raises(ValueError, match="math domain error"):
+    with pytest.raises(ValueError, match=re.escape(
+            "Encountered an invalid bitmask value -1 in enum <enum 'P'>")):
         BitmaskEnumTranslator(main_enum_type=MNeg, partition_by_enum_type=P)
+
+
+def test_negative_partition_value_raises_invalid_bitmask_value() -> None:
+    class PNeg(Enum):
+        X = 1
+        Y = -1
+
+    with pytest.raises(ValueError, match=re.escape(
+            "Encountered an invalid bitmask value -1 in enum <enum 'PNeg'>")):
+        BitmaskEnumTranslator(main_enum_type=M, partition_by_enum_type=PNeg)
 
 
 def test_string_main_value_raises_type_error() -> None:
