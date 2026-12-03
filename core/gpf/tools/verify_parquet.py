@@ -153,35 +153,35 @@ def _write_json_report(
         json.dump(doc, fh, indent=2)
 
 
-def main(argv: list[str] | None = None) -> int:
-    """CLI entry point. Returns process exit code."""
-    parser = _build_argparser()
-    args = parser.parse_args(argv)
-    VerbosityConfiguration.set(args)
-
-    for path in args.paths:
+def _find_missing_path(paths: list[str]) -> str | None:
+    """Return the first path that does not exist, or ``None``."""
+    for path in paths:
         if not os.path.exists(path):
-            logger.error("path does not exist: %s", path)
-            return EXIT_USAGE
+            return path
+    return None
 
+
+def _collect_targets(paths: list[str]) -> list[str]:
+    """Expand each CLI path into parquet files, in the order of the paths."""
     targets: list[str] = []
-    for path in args.paths:
+    for path in paths:
         targets.extend(_collect_parquet_files(path))
+    return targets
 
-    if not targets:
-        logger.error(
-            "no parquet files found under: %s", ", ".join(args.paths),
-        )
-        return EXIT_USAGE
 
-    started = datetime.datetime.now(datetime.UTC).isoformat()
-    check = functools.partial(verify_parquet_file, deep=args.deep)
-    if args.jobs <= 1:
-        results = [check(p) for p in targets]
-    else:
-        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            results = list(pool.map(check, targets))
-    finished = datetime.datetime.now(datetime.UTC).isoformat()
+def _run_checks(
+    targets: list[str], *, deep: bool, jobs: int,
+) -> list[FileResult]:
+    """Check each target, in order, or in a pool when ``jobs`` > 1."""
+    check = functools.partial(verify_parquet_file, deep=deep)
+    if jobs <= 1:
+        return [check(p) for p in targets]
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        return list(pool.map(check, targets))
+
+
+def _log_results(results: list[FileResult]) -> int:
+    """Log each result and the summary. Return the number of failures."""
     failures = sum(1 for r in results if not r.ok)
     for r in results:
         if r.ok:
@@ -194,6 +194,31 @@ def main(argv: list[str] | None = None) -> int:
                 r.path, r.error_class, r.message, attr,
             )
     logger.info("Checked %d files, %d failures", len(results), failures)
+    return failures
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entry point. Returns process exit code."""
+    parser = _build_argparser()
+    args = parser.parse_args(argv)
+    VerbosityConfiguration.set(args)
+
+    missing = _find_missing_path(args.paths)
+    if missing is not None:
+        logger.error("path does not exist: %s", missing)
+        return EXIT_USAGE
+
+    targets = _collect_targets(args.paths)
+    if not targets:
+        logger.error(
+            "no parquet files found under: %s", ", ".join(args.paths),
+        )
+        return EXIT_USAGE
+
+    started = datetime.datetime.now(datetime.UTC).isoformat()
+    results = _run_checks(targets, deep=args.deep, jobs=args.jobs)
+    finished = datetime.datetime.now(datetime.UTC).isoformat()
+    failures = _log_results(results)
 
     if args.json_path is not None:
         _write_json_report(
