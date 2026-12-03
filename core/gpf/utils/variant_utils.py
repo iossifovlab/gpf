@@ -262,18 +262,15 @@ class BitmaskEnumTranslator:
 
     def _bit_index(self, value: Any) -> int:
         """Return the bit index of a bitmask value of an enum."""
-        if isinstance(value, (numbers.Real, Decimal)) and value < 0:
-            raise ValueError(
-                f"Encountered an invalid bitmask value {value} "
-                f"in enum {self.partition_by_enum_type}",
-            )
-        value_bit = math.log2(value)
-        if not value_bit.is_integer():
-            raise ValueError(
-                f"Encountered an invalid bitmask value {value} "
-                f"in enum {self.partition_by_enum_type}",
-            )
-        return int(value_bit)
+        negative = isinstance(value, (numbers.Real, Decimal)) and value < 0
+        if not negative:
+            value_bit = math.log2(value)
+            if value_bit.is_integer():
+                return int(value_bit)
+        raise ValueError(
+            f"Encountered an invalid bitmask value {value} "
+            f"in enum {self.partition_by_enum_type}",
+        )
 
     def apply_mask(
         self, mask: int, main_enum_value: int, partition_by_enum: Enum,
