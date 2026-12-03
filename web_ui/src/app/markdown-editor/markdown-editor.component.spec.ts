@@ -45,6 +45,17 @@ describe('MarkdownEditorComponent', () => {
     expect(component).toBeTruthy();
   });
 
+  it('should render the preview of markdown as an HTML string', () => {
+    const html = component.editorOptions.parser('# Title\n\nSome *text*');
+    expect(html).toBe('<h1>Title</h1>&#10;<p>Some <em>text</em></p>&#10;');
+  });
+
+  it('should sanitize the HTML of the preview', () => {
+    const html = component.editorOptions.parser('<img src="x" onerror="alert(1)"><script>alert(2)</script>');
+    expect(html).not.toContain('onerror');
+    expect(html).not.toContain('<script');
+  });
+
   it('should set markdown', () => {
     component.initialMarkdown = 'initial markdown text';
     component.markdown = 'current markdown';

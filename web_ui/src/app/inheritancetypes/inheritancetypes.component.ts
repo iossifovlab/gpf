@@ -1,4 +1,4 @@
-import { Component, Input, OnInit, inject } from '@angular/core';
+import { Component, Input, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { Store } from '@ngrx/store';
 import { selectInheritanceTypes, setInheritanceTypes } from './inheritancetypes.state';
 import { take } from 'rxjs';
@@ -8,6 +8,7 @@ import { cloneDeep } from 'lodash';
 @Component({
   selector: 'gpf-inheritancetypes',
   templateUrl: './inheritancetypes.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class InheritancetypesComponent implements OnInit {

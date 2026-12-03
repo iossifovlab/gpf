@@ -1,4 +1,4 @@
-import { Component, Input, TemplateRef, inject } from '@angular/core';
+import { Component, Input, TemplateRef, inject, ChangeDetectionStrategy } from '@angular/core';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { PopupComponent } from 'app/popup/popup.component';
 
@@ -6,6 +6,7 @@ import { PopupComponent } from 'app/popup/popup.component';
   selector: 'gpf-helper-modal',
   templateUrl: './helper-modal.component.html',
   styleUrls: ['./helper-modal.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class HelperModalComponent {

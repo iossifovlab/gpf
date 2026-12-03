@@ -1,4 +1,13 @@
-import { AfterViewInit, Component, ElementRef, Input, OnChanges, OnInit, ViewChild } from '@angular/core';
+import {
+  AfterViewInit,
+  Component,
+  ElementRef,
+  Input,
+  OnChanges,
+  OnInit,
+  ViewChild,
+  ChangeDetectionStrategy
+} from '@angular/core';
 import { PhenoToolResults, PhenoToolResult } from '../pheno-tool/pheno-tool-results';
 import * as d3 from 'd3';
 
@@ -6,6 +15,7 @@ import * as d3 from 'd3';
   selector: 'gpf-pheno-tool-results-chart',
   templateUrl: './pheno-tool-results-chart.component.html',
   styleUrls: ['./pheno-tool-results-chart.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class PhenoToolResultsChartComponent implements OnInit, OnChanges, AfterViewInit {

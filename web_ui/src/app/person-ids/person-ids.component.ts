@@ -1,4 +1,4 @@
-import { Component, ElementRef, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
+import { Component, ElementRef, OnDestroy, OnInit, ViewChild, inject, ChangeDetectionStrategy } from '@angular/core';
 import { Store } from '@ngrx/store';
 import { selectPersonIds, setPersonIds } from './person-ids.state';
 import { take } from 'rxjs';
@@ -9,6 +9,7 @@ import { cloneDeep } from 'lodash';
 @Component({
   selector: 'gpf-person-ids',
   templateUrl: './person-ids.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class PersonIdsComponent implements OnInit, OnDestroy {

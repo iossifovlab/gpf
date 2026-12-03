@@ -1,6 +1,7 @@
 import {
   Input, Component, OnInit, AfterViewInit, ViewChild, ViewChildren,
-  ViewEncapsulation, Output, EventEmitter, QueryList, ElementRef
+  ViewEncapsulation, Output, EventEmitter, QueryList, ElementRef,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import * as d3 from 'd3';
 
@@ -9,6 +10,7 @@ import * as d3 from 'd3';
   selector: '[gpf-histogram-range-selector-line]',
   templateUrl: './histogram-range-selector-line.component.html',
   styleUrls: ['./histogram-range-selector-line.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class HistogramRangeSelectorLineComponent implements OnInit, AfterViewInit {

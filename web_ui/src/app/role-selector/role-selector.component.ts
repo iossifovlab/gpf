@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, OnInit, Output, inject } from '@angular/core';
+import { Component, EventEmitter, Input, OnInit, Output, inject, ChangeDetectionStrategy } from '@angular/core';
 import { Store } from '@ngrx/store';
 import { selectDatasetId } from 'app/datasets/datasets.state';
 import { MeasuresService } from 'app/measures/measures.service';
@@ -8,6 +8,7 @@ import { distinctUntilChanged, Subject, switchMap, take } from 'rxjs';
   selector: 'gpf-role-selector',
   templateUrl: './role-selector.component.html',
   styleUrl: './role-selector.component.css',
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class RoleSelectorComponent implements OnInit {

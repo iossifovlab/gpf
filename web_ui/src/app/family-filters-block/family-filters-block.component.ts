@@ -1,4 +1,13 @@
-import { Component, AfterViewInit, Input, ViewChild, OnInit, HostListener, inject } from '@angular/core';
+import {
+  Component,
+  AfterViewInit,
+  Input,
+  ViewChild,
+  OnInit,
+  HostListener,
+  inject,
+  ChangeDetectionStrategy
+} from '@angular/core';
 import { Dataset } from '../datasets/datasets';
 import { Store } from '@ngrx/store';
 import { NgbNav } from '@ng-bootstrap/ng-bootstrap';
@@ -19,6 +28,7 @@ import {
   selector: 'gpf-family-filters-block',
   templateUrl: './family-filters-block.component.html',
   styleUrls: ['./family-filters-block.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class FamilyFiltersBlockComponent implements OnInit, AfterViewInit {

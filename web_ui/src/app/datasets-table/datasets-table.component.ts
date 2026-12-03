@@ -1,4 +1,4 @@
-import { Component, Input, inject } from '@angular/core';
+import { Component, Input, inject, ChangeDetectionStrategy } from '@angular/core';
 import { Observable } from 'rxjs';
 import { DatasetsService } from '../datasets/datasets.service';
 import { DatasetPermissions } from './datasets-table';
@@ -12,6 +12,7 @@ import { Item } from 'app/item-add-menu/item-add-menu';
   templateUrl: './datasets-table.component.html',
   // Order of css files is important (second file overwrites the first where needed)
   styleUrls: ['../users-table/users-table.component.css', './datasets-table.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class DatasetsTableComponent {

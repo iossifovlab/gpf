@@ -1,4 +1,4 @@
-import { Component, Input, OnInit, inject } from '@angular/core';
+import { Component, Input, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { CategoricalFilterState, CategoricalSelection, PersonFilterState } from '../person-filters/person-filters';
 import { PhenoBrowserService } from 'app/pheno-browser/pheno-browser.service';
 import { DatasetsService } from 'app/datasets/datasets.service';
@@ -19,6 +19,7 @@ import { cloneDeep } from 'lodash';
   selector: 'gpf-categorical-filter',
   templateUrl: './categorical-filter.component.html',
   styleUrls: ['./categorical-filter.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class CategoricalFilterComponent implements OnInit {

@@ -1381,7 +1381,7 @@ pipeline {
                             # RepoDigests entry, which leaves NODE_IMAGE
                             # / HTTPD_IMAGE empty in dist/base-images.lock.
                             docker pull "${PYTHON_IMAGE}"
-                            docker pull node:22.14.0-alpine
+                            docker pull node:22.22.3-alpine
                             docker pull httpd:2.4-alpine
 
                             # Build backend under $CI_TAG so the
@@ -1405,7 +1405,7 @@ pipeline {
                             # from the backend image we just built.
                             docker build \
                                 -f web_ui/Dockerfile.production \
-                                --build-arg NODE_IMAGE=node:22.14.0-alpine \
+                                --build-arg NODE_IMAGE=node:22.22.3-alpine \
                                 --build-arg HTTPD_IMAGE=httpd:2.4-alpine \
                                 --build-arg BACKEND_IMAGE="$BACKEND_REPO:$CI_TAG" \
                                 -t "$FRONTEND_REPO:$CI_TAG" .
@@ -1489,7 +1489,7 @@ print('gpf-web prefix settings OK')"
                             {
                                 echo "PYTHON_IMAGE=$(docker image inspect "${PYTHON_IMAGE}" \
                                     --format '{{index .RepoDigests 0}}')"
-                                echo "NODE_IMAGE=$(docker image inspect node:22.14.0-alpine \
+                                echo "NODE_IMAGE=$(docker image inspect node:22.22.3-alpine \
                                     --format '{{index .RepoDigests 0}}')"
                                 echo "HTTPD_IMAGE=$(docker image inspect httpd:2.4-alpine \
                                     --format '{{index .RepoDigests 0}}')"

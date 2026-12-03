@@ -1,4 +1,4 @@
-import { Component, ElementRef, OnInit, ViewChild, inject } from '@angular/core';
+import { Component, ElementRef, OnInit, ViewChild, inject, ChangeDetectionStrategy } from '@angular/core';
 import { UsersService } from 'app/users/users.service';
 import { FederationCredential, FederationPostJson } from './federation-credentials';
 import { NgbModal, NgbModalRef, NgbTooltip } from '@ng-bootstrap/ng-bootstrap';
@@ -8,6 +8,7 @@ import { concatMap, debounceTime, fromEvent, of, tap, zip } from 'rxjs';
   selector: 'gpf-federation-credentials',
   templateUrl: './federation-credentials.component.html',
   styleUrls: ['../saved-queries-table/saved-queries-table.component.css', './federation-credentials.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class FederationCredentialsComponent implements OnInit {

@@ -1,4 +1,4 @@
-import { Component, OnInit, ViewChild, ElementRef, OnDestroy, inject } from '@angular/core';
+import { Component, OnInit, ViewChild, ElementRef, OnDestroy, inject, ChangeDetectionStrategy } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Location } from '@angular/common';
 import { Observable, BehaviorSubject, ReplaySubject, combineLatest, of, zip, Subscription } from 'rxjs';
@@ -17,6 +17,7 @@ import { DatasetsService } from 'app/datasets/datasets.service';
   selector: 'gpf-pheno-browser',
   templateUrl: './pheno-browser.component.html',
   styleUrls: ['./pheno-browser.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class PhenoBrowserComponent implements OnInit, OnDestroy {

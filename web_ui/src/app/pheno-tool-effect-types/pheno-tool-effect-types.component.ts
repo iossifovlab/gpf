@@ -1,4 +1,4 @@
-import { Component, Input, OnInit, inject } from '@angular/core';
+import { Component, Input, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { Store } from '@ngrx/store';
 import {
   PHENO_TOOL_ALL, PHENO_TOOL_OTHERS,
@@ -19,6 +19,7 @@ import { cloneDeep } from 'lodash';
   selector: 'gpf-pheno-tool-effect-types',
   templateUrl: './pheno-tool-effect-types.component.html',
   providers: [{ provide: Store, useClass: Store }],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class PhenoToolEffectTypesComponent implements OnInit {

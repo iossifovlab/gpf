@@ -1,4 +1,4 @@
-import { Component, Input, inject } from '@angular/core';
+import { Component, Input, inject, ChangeDetectionStrategy } from '@angular/core';
 import { DatasetPermissions } from 'app/datasets-table/datasets-table';
 import { DatasetsService } from 'app/datasets/datasets.service';
 import { Item } from 'app/item-add-menu/item-add-menu';
@@ -14,6 +14,7 @@ import { UserGroup } from '../users-groups/users-groups';
   templateUrl: './groups-table.component.html',
   // Order of css files is important (second file overwrites the first where needed)
   styleUrls: ['../users-table/users-table.component.css', './groups-table.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class GroupsTableComponent {

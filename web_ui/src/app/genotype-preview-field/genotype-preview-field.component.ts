@@ -1,4 +1,4 @@
-import { Component, Input, OnChanges, OnInit } from '@angular/core';
+import { Component, Input, OnChanges, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { formatValue } from 'app/utils/format-value';
 import { FullEffectDetails } from './genotype-preview-field';
 
@@ -6,6 +6,7 @@ import { FullEffectDetails } from './genotype-preview-field';
   selector: 'gpf-genotype-preview-field',
   templateUrl: './genotype-preview-field.component.html',
   styleUrls: ['./genotype-preview-field.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class GenotypePreviewFieldComponent implements OnInit, OnChanges {

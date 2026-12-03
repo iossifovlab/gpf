@@ -1,4 +1,4 @@
-import { Input, Component } from '@angular/core';
+import { Input, Component, ChangeDetectionStrategy } from '@angular/core';
 import { GpfTableColumnComponent } from '../component/column.component';
 import { GpfTableContentComponent } from '../component/content.component';
 import { SortableTableRow } from '../component/subheader.component';
@@ -7,6 +7,7 @@ import { SortableTableRow } from '../component/subheader.component';
   selector: 'gpf-table-view-cell',
   templateUrl: './cell.component.html',
   styleUrls: ['./cell.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class GpfTableCellComponent {

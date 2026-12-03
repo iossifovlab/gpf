@@ -1,4 +1,4 @@
-import { Component, Input, OnInit, inject } from '@angular/core';
+import { Component, Input, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { Store } from '@ngrx/store';
 import { selectPresentInChild, setPresentInChild } from './present-in-child.state';
 import { take } from 'rxjs';
@@ -9,6 +9,7 @@ import { cloneDeep } from 'lodash';
   selector: 'gpf-present-in-child',
   templateUrl: './present-in-child.component.html',
   styleUrls: ['./present-in-child.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class PresentInChildComponent implements OnInit {

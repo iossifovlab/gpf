@@ -1,9 +1,18 @@
-import { Input, Component, ContentChildren, QueryList, TemplateRef, AfterContentInit } from '@angular/core';
+import {
+  Input,
+  Component,
+  ContentChildren,
+  QueryList,
+  TemplateRef,
+  AfterContentInit,
+  ChangeDetectionStrategy
+} from '@angular/core';
 import { GpfTableCellContentDirective } from './content.directive';
 
 @Component({
   selector: 'gpf-table-subcontent',
   template: '',
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class GpfTableSubcontentComponent implements AfterContentInit {

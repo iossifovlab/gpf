@@ -1,4 +1,4 @@
-import { Component, ElementRef, HostListener, OnInit, ViewChild, inject } from '@angular/core';
+import { Component, ElementRef, HostListener, OnInit, ViewChild, inject, ChangeDetectionStrategy } from '@angular/core';
 import { DatasetPermissions } from 'app/datasets-table/datasets-table';
 import { DatasetsService } from 'app/datasets/datasets.service';
 import { UserGroup } from 'app/users-groups/users-groups';
@@ -15,6 +15,7 @@ type TableName = 'USERS' | 'GROUPS' | 'DATASETS';
   selector: 'gpf-user-management',
   templateUrl: './user-management.component.html',
   styleUrls: ['./user-management.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class UserManagementComponent implements OnInit {

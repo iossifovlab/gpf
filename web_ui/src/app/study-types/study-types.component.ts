@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { Store } from '@ngrx/store';
 import { Validate } from 'class-validator';
 import { SetNotEmpty } from '../utils/set.validators';
@@ -9,6 +9,7 @@ import { take } from 'rxjs';
 @Component({
   selector: 'gpf-study-types',
   templateUrl: './study-types.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class StudyTypesComponent extends ComponentValidator implements OnInit {

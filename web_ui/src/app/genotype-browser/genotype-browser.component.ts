@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, OnDestroy, OnInit, inject } from '@angular/core';
+import { AfterViewInit, Component, OnDestroy, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { combineLatest, Observable, Subscription } from 'rxjs';
 import { QueryService } from '../query/query.service';
 import { FullscreenLoadingService } from '../fullscreen-loading/fullscreen-loading.service';
@@ -45,6 +45,7 @@ import { GENOTYPE_BROWSER_INITIAL_VALUES } from 'app/effect-types/effect-types';
   selector: 'gpf-genotype-browser',
   templateUrl: './genotype-browser.component.html',
   styleUrls: ['./genotype-browser.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class GenotypeBrowserComponent implements OnInit, OnDestroy, AfterViewInit {

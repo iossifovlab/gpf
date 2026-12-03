@@ -1,10 +1,11 @@
-import { Input, ContentChildren, QueryList, Component, OnInit } from '@angular/core';
+import { Input, ContentChildren, QueryList, Component, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { GpfTableContentHeaderComponent } from './header.component';
 import { GpfTableContentComponent } from './content.component';
 
 @Component({
   selector: 'gpf-table-column',
   template: '',
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class GpfTableColumnComponent implements OnInit {

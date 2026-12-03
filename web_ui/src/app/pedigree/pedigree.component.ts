@@ -1,4 +1,4 @@
-import { Component, Input, ViewChild, inject } from '@angular/core';
+import { Component, Input, ViewChild, inject, ChangeDetectionStrategy } from '@angular/core';
 import { NgbModal, NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { Store } from '@ngrx/store';
 import { ConfigService } from 'app/config/config.service';
@@ -11,6 +11,7 @@ import { switchMap, take } from 'rxjs';
   selector: 'gpf-pedigree',
   templateUrl: './pedigree.component.html',
   styleUrls: ['./pedigree.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class PedigreeComponent {

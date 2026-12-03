@@ -1,4 +1,4 @@
-import { Component, OnInit, ViewChild, ElementRef, OnDestroy, inject } from '@angular/core';
+import { Component, OnInit, ViewChild, ElementRef, OnDestroy, inject, ChangeDetectionStrategy } from '@angular/core';
 import { Store } from '@ngrx/store';
 import { selectGeneSymbols, setGeneSymbols } from './gene-symbols.state';
 import { Subscription, take } from 'rxjs';
@@ -9,6 +9,7 @@ import { cloneDeep } from 'lodash';
 @Component({
   selector: 'gpf-gene-symbols',
   templateUrl: './gene-symbols.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class GeneSymbolsComponent implements OnInit, OnDestroy {

@@ -1,4 +1,4 @@
-import { Input, Component, OnInit, inject } from '@angular/core';
+import { Input, Component, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { Validate } from 'class-validator';
 import { SetNotEmpty } from '../utils/set.validators';
 import { Store } from '@ngrx/store';
@@ -11,6 +11,7 @@ import { cloneDeep } from 'lodash';
   selector: 'gpf-variant-types',
   templateUrl: './variant-types.component.html',
   styleUrls: ['./variant-types.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class VariantTypesComponent implements OnInit {

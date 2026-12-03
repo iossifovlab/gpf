@@ -1,5 +1,5 @@
 import { APP_BASE_HREF } from '@angular/common';
-import { Component, ElementRef, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
+import { Component, ElementRef, OnDestroy, OnInit, ViewChild, inject, ChangeDetectionStrategy } from '@angular/core';
 import { MatAutocompleteTrigger } from '@angular/material/autocomplete';
 import { DatasetHierarchy } from 'app/datasets/datasets';
 import { DatasetsTreeService } from 'app/datasets/datasets-tree.service';
@@ -16,6 +16,7 @@ import { Subject, Subscription, combineLatest, debounceTime, distinctUntilChange
   selector: 'gpf-home',
   templateUrl: './home.component.html',
   styleUrls: ['./home.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class HomeComponent implements OnInit, OnDestroy {

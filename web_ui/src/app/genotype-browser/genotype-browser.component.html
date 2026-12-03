@@ -51,7 +51,7 @@
     }
     @if (showTable) {
       <gpf-genotype-preview-table
-        [columns]="selectedDataset?.genotypeBrowserConfig?.tableColumns"
+        [columns]="$safeNavigationMigration(selectedDataset?.genotypeBrowserConfig?.tableColumns)"
         [genotypePreviewVariantsArray]="genotypePreviewVariantsArray"
         [legend]="legend">
       </gpf-genotype-preview-table>

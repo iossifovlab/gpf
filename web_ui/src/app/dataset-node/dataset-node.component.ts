@@ -6,7 +6,8 @@ import {
   Input,
   OnInit,
   Output,
-  inject
+  inject,
+  ChangeDetectionStrategy
 } from '@angular/core';
 import { Router } from '@angular/router';
 import { Observable, Subject, Subscription, take } from 'rxjs';
@@ -21,6 +22,7 @@ import { cloneDeep } from 'lodash';
   selector: 'gpf-dataset-node',
   templateUrl: './dataset-node.component.html',
   styleUrls: ['./dataset-node.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class DatasetNodeComponent extends ComponentValidator implements OnInit, AfterContentChecked {

@@ -1,4 +1,4 @@
-import { Input, Component, HostListener, OnInit } from '@angular/core';
+import { Input, Component, HostListener, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { GenotypePreviewVariantsArray } from '../genotype-preview-model/genotype-preview';
 import { PersonSet } from '../datasets/datasets';
 import { LegendItem } from 'app/variant-reports/variant-reports';
@@ -7,6 +7,7 @@ import { LegendItem } from 'app/variant-reports/variant-reports';
   selector: 'gpf-genotype-preview-table',
   templateUrl: './genotype-preview-table.component.html',
   styleUrls: ['./genotype-preview-table.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class GenotypePreviewTableComponent implements OnInit {

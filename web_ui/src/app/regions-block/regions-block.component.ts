@@ -1,4 +1,4 @@
-import { Component, ViewChild, AfterViewInit, OnInit, inject } from '@angular/core';
+import { Component, ViewChild, AfterViewInit, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { NgbNav } from '@ng-bootstrap/ng-bootstrap';
 import { Store } from '@ngrx/store';
 import { InstanceService } from 'app/instance.service';
@@ -9,6 +9,7 @@ import { take } from 'rxjs';
   selector: 'gpf-regions-block',
   templateUrl: './regions-block.component.html',
   styleUrls: ['./regions-block.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class RegionsBlockComponent implements OnInit, AfterViewInit {

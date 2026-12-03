@@ -1,4 +1,4 @@
-import { Component, OnInit, Input, ViewChild, inject } from '@angular/core';
+import { Component, OnInit, Input, ViewChild, inject, ChangeDetectionStrategy } from '@angular/core';
 import { ContinuousMeasure } from '../measures/measures';
 import { ContinuousFilterState, ContinuousSelection} from '../person-filters/person-filters';
 import { Store } from '@ngrx/store';
@@ -18,6 +18,7 @@ import { cloneDeep } from 'lodash';
   selector: 'gpf-multi-continuous-filter',
   templateUrl: './multi-continuous-filter.component.html',
   styleUrls: ['./multi-continuous-filter.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class MultiContinuousFilterComponent extends ComponentValidator implements OnInit {

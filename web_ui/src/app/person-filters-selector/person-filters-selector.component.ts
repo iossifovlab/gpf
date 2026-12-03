@@ -1,4 +1,4 @@
-import { Component, Input, OnDestroy, OnInit, inject } from '@angular/core';
+import { Component, Input, OnDestroy, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { Dataset } from '../datasets/datasets';
 import { Store } from '@ngrx/store';
 import { cloneDeep } from 'lodash';
@@ -23,6 +23,7 @@ import { resetErrors, setErrors } from 'app/common/errors.state';
   selector: 'gpf-person-filters-selector',
   templateUrl: './person-filters-selector.component.html',
   styleUrls: ['./person-filters-selector.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class PersonFiltersSelectorComponent implements OnInit, OnDestroy {

@@ -1,9 +1,10 @@
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 
 @Component({
   selector: 'gpf-pheno-tool-genotype-block',
   templateUrl: './pheno-tool-genotype-block.component.html',
   styleUrls: ['./pheno-tool-genotype-block.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class PhenoToolGenotypeBlockComponent {

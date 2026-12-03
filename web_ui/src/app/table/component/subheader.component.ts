@@ -1,4 +1,12 @@
-import { Input, Component, ContentChildren, QueryList, TemplateRef, AfterContentInit } from '@angular/core';
+import {
+  Input,
+  Component,
+  ContentChildren,
+  QueryList,
+  TemplateRef,
+  AfterContentInit,
+  ChangeDetectionStrategy
+} from '@angular/core';
 import { GpfTableCellContentDirective } from './content.directive';
 
 // Rows can be any object shape; the subheader narrows to a dynamic
@@ -8,6 +16,7 @@ export type SortableTableRow = object & { arrayPosition?: number };
 @Component({
   selector: 'gpf-table-subheader',
   template: '',
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class GpfTableSubheaderComponent implements AfterContentInit {

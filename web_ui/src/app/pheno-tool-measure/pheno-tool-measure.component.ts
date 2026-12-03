@@ -1,4 +1,13 @@
-import { Component, OnInit, ElementRef, QueryList, ViewChildren, ViewChild, inject } from '@angular/core';
+import {
+  Component,
+  OnInit,
+  ElementRef,
+  QueryList,
+  ViewChildren,
+  ViewChild,
+  inject,
+  ChangeDetectionStrategy
+} from '@angular/core';
 import { combineLatest, of, ReplaySubject } from 'rxjs';
 import { ContinuousMeasure } from '../measures/measures';
 import { MeasuresService } from '../measures/measures.service';
@@ -22,6 +31,7 @@ interface Regression {
   selector: 'gpf-pheno-tool-measure',
   templateUrl: './pheno-tool-measure.component.html',
   styleUrls: ['./pheno-tool-measure.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class PhenoToolMeasureComponent implements OnInit {

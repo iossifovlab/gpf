@@ -1,4 +1,12 @@
-import { Component, EventEmitter, HostListener, Input, Output, ViewChild } from '@angular/core';
+import {
+  Component,
+  EventEmitter,
+  HostListener,
+  Input,
+  Output,
+  ViewChild,
+  ChangeDetectionStrategy
+} from '@angular/core';
 import { environment } from 'environments/environment';
 import { Observable, Subscription, debounceTime } from 'rxjs';
 import { Item } from './item-add-menu';
@@ -7,6 +15,7 @@ import { Item } from './item-add-menu';
   selector: 'gpf-item-add-menu',
   templateUrl: './item-add-menu.component.html',
   styleUrls: ['./item-add-menu.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class ItemAddMenuComponent {

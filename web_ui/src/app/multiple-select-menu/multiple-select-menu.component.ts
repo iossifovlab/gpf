@@ -1,5 +1,14 @@
 import { CdkDragDrop, moveItemInArray } from '@angular/cdk/drag-drop';
-import { Component, ElementRef, EventEmitter, Input, OnChanges, Output, ViewChild } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  EventEmitter,
+  Input,
+  OnChanges,
+  Output,
+  ViewChild,
+  ChangeDetectionStrategy
+} from '@angular/core';
 import { GeneProfilesColumn } from 'app/gene-profiles-table/gene-profiles-table';
 import { environment } from 'environments/environment';
 
@@ -7,6 +16,7 @@ import { environment } from 'environments/environment';
   selector: 'gpf-multiple-select-menu',
   templateUrl: './multiple-select-menu.component.html',
   styleUrls: ['./multiple-select-menu.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class MultipleSelectMenuComponent implements OnChanges {

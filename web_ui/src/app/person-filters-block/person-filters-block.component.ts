@@ -1,4 +1,4 @@
-import { Component, AfterViewInit, Input, ViewChild, OnInit, inject } from '@angular/core';
+import { Component, AfterViewInit, Input, ViewChild, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { Dataset } from '../datasets/datasets';
 import { NgbNav } from '@ng-bootstrap/ng-bootstrap';
 import { Store } from '@ngrx/store';
@@ -14,6 +14,7 @@ import {
   selector: 'gpf-person-filters-block',
   templateUrl: './person-filters-block.component.html',
   styleUrls: ['./person-filters-block.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class PersonFiltersBlockComponent implements OnInit, AfterViewInit {

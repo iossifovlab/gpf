@@ -1,10 +1,11 @@
-import { Component, Input, OnInit } from '@angular/core';
+import { Component, Input, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { Dataset } from '../datasets/datasets';
 
 @Component({
   selector: 'gpf-genotype-block',
   templateUrl: './genotype-block.component.html',
   styleUrls: ['./genotype-block.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class GenotypeBlockComponent implements OnInit {

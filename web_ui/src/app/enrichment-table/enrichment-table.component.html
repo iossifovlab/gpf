@@ -33,37 +33,37 @@
             <div class="children-stats">
               <span
                 [attr.title]="
-                  enrichmentResult?.childrenStats?.female !== undefined
+                  $safeNavigationMigration(enrichmentResult?.childrenStats?.female) !== undefined
                     ? 'Female: ' + enrichmentResult?.childrenStats?.female
                     : 'Female: -'
                 "
                 >F: {{ enrichmentResult?.childrenStats?.female }}</span
               >
-              @if (enrichmentResult?.childrenStats?.female === undefined) {
+              @if ($safeNavigationMigration(enrichmentResult?.childrenStats?.female) === undefined) {
                 <span title="Female: -">-</span>
               }
               <br />
               <span
                 [attr.title]="
-                  enrichmentResult?.childrenStats?.male !== undefined
+                  $safeNavigationMigration(enrichmentResult?.childrenStats?.male) !== undefined
                     ? 'Male: ' + enrichmentResult?.childrenStats?.male
                     : 'Male: -'
                 "
                 >M: {{ enrichmentResult?.childrenStats?.male }}</span
               >
-              @if (enrichmentResult?.childrenStats?.male === undefined) {
+              @if ($safeNavigationMigration(enrichmentResult?.childrenStats?.male) === undefined) {
                 <span title="Male: -">-</span>
               }
               <br />
               <span
                 [attr.title]="
-                  enrichmentResult?.childrenStats?.unspecified !== undefined
+                  $safeNavigationMigration(enrichmentResult?.childrenStats?.unspecified) !== undefined
                     ? 'Unspecified: ' + enrichmentResult?.childrenStats?.unspecified
                     : 'Unspecified: -'
                 "
                 >U: {{ enrichmentResult?.childrenStats?.unspecified }}</span
               >
-              @if (enrichmentResult?.childrenStats?.unspecified === undefined) {
+              @if ($safeNavigationMigration(enrichmentResult?.childrenStats?.unspecified) === undefined) {
                 <span title="Unspecified: -">-</span>
               }
             </div>

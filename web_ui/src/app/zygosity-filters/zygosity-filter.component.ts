@@ -1,4 +1,4 @@
-import { Component, Input, OnInit, inject } from '@angular/core';
+import { Component, Input, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { resetZygosityFilter, selectZygosityFilter, setZygosityFilter } from './zygosity-filter.state';
 import { Store } from '@ngrx/store';
 import { take } from 'rxjs';
@@ -8,6 +8,7 @@ import { resetErrors, setErrors } from 'app/common/errors.state';
   selector: 'gpf-zygosity-filter',
   templateUrl: './zygosity-filter.component.html',
   styleUrl: './zygosity-filter.component.css',
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class ZygosityFilterComponent implements OnInit {

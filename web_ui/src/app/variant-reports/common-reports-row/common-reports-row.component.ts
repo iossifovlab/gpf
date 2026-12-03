@@ -1,4 +1,12 @@
-import { Component, AfterViewInit, Input, ViewChildren, ViewContainerRef, QueryList } from '@angular/core';
+import {
+  Component,
+  AfterViewInit,
+  Input,
+  ViewChildren,
+  ViewContainerRef,
+  QueryList,
+  ChangeDetectionStrategy
+} from '@angular/core';
 import { PedigreeCounter } from '../variant-reports';
 import {
   CommonReportsPedigreeCellComponent
@@ -7,6 +15,7 @@ import {
 @Component({
   selector: '[gpf-common-reports-row]',
   templateUrl: './common-reports-row.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class CommonReportsRowComponent implements AfterViewInit {

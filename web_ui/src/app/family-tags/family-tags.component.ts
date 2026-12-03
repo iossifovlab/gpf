@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, OnInit, Output, inject } from '@angular/core';
+import { Component, EventEmitter, Input, OnInit, Output, inject, ChangeDetectionStrategy } from '@angular/core';
 import { initialState, selectFamilyTags, setFamilyTags } from './family-tags.state';
 import { Store } from '@ngrx/store';
 import { take } from 'rxjs';
@@ -9,6 +9,7 @@ import { FamilyTags } from './family-tags';
   selector: 'gpf-family-tags',
   templateUrl: './family-tags.component.html',
   styleUrls: ['./family-tags.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class FamilyTagsComponent implements OnInit {

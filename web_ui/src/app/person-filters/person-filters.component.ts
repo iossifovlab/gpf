@@ -1,4 +1,4 @@
-import { Component, Input, OnInit, inject, OnDestroy } from '@angular/core';
+import { Component, Input, OnInit, inject, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { Dataset } from '../datasets/datasets';
 import {
   CategoricalFilterState,
@@ -17,6 +17,7 @@ import { takeUntil } from 'rxjs/operators';
   selector: 'gpf-person-filters',
   templateUrl: './person-filters.component.html',
   styleUrls: ['./person-filters.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class PersonFiltersComponent extends ComponentValidator implements OnInit, OnDestroy {

@@ -1,4 +1,4 @@
-import { Component, Output, EventEmitter, Input } from '@angular/core';
+import { Component, Output, EventEmitter, Input, ChangeDetectionStrategy } from '@angular/core';
 
 interface ConfirmCancelEvent {
   confirm?: EventEmitter<unknown>;
@@ -9,6 +9,7 @@ interface ConfirmCancelEvent {
   selector: 'gpf-confirm-button',
   templateUrl: './confirm-button.component.html',
   styleUrls: ['./confirm-button.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class ConfirmButtonComponent {

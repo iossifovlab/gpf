@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import {
   GeneProfilesDataset,
   GeneProfilesGeneSetsCategory,
@@ -17,6 +17,7 @@ import { cloneDeep } from 'lodash';
 @Component({
   selector: 'gpf-gene-profiles-block',
   templateUrl: './gene-profiles-block.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class GeneProfilesBlockComponent implements OnInit {

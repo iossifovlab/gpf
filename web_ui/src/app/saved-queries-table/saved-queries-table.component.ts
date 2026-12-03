@@ -1,4 +1,4 @@
-import { Component, Input, inject } from '@angular/core';
+import { Component, Input, inject, ChangeDetectionStrategy } from '@angular/core';
 import { UserSavedQuery } from '../user-profile/user-profile.component';
 import { QueryService } from '../query/query.service';
 
@@ -6,6 +6,7 @@ import { QueryService } from '../query/query.service';
   selector: 'gpf-saved-queries-table',
   templateUrl: './saved-queries-table.component.html',
   styleUrls: ['./saved-queries-table.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class SavedQueriesTableComponent {

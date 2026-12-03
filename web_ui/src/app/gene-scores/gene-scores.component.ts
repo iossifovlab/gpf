@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit, ViewEncapsulation, inject } from '@angular/core';
+import { Component, OnDestroy, OnInit, ViewEncapsulation, inject, ChangeDetectionStrategy } from '@angular/core';
 import { Partitions } from './gene-scores';
 import { GeneScoresService } from './gene-scores.service';
 import { ReplaySubject, Observable, combineLatest, of } from 'rxjs';
@@ -21,6 +21,7 @@ import { resetErrors, setErrors } from 'app/common/errors.state';
   selector: 'gpf-gene-scores',
   templateUrl: './gene-scores.component.html',
   styleUrls: ['./gene-scores.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class GeneScoresComponent implements OnInit, OnDestroy {

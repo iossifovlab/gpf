@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { Router } from '@angular/router';
 
 import { UsersService } from '../users/users.service';
@@ -8,6 +8,7 @@ import { UserInfo } from 'app/users/users';
   selector: 'gpf-management',
   templateUrl: './management.component.html',
   styleUrls: ['./management.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class ManagementComponent implements OnInit {

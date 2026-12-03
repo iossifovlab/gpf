@@ -1,4 +1,4 @@
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
 import { PedigreeMockService } from '../perfectly-drawable-pedigree/pedigree-mock.service';
 import { PerfectlyDrawablePedigreeService } from '../perfectly-drawable-pedigree/perfectly-drawable-pedigree.service';
 
@@ -6,6 +6,7 @@ import { PerfectlyDrawablePedigreeService } from '../perfectly-drawable-pedigree
   selector: 'gpf-non-pdp-pedigrees',
   templateUrl: './non-pdp-pedigrees.component.html',
   providers: [PerfectlyDrawablePedigreeService],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class NonPdpPedigreesComponent implements OnInit {

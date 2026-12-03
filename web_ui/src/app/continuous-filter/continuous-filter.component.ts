@@ -1,4 +1,4 @@
-import { Component, OnInit, OnChanges, Input, inject } from '@angular/core';
+import { Component, OnInit, OnChanges, Input, inject, ChangeDetectionStrategy } from '@angular/core';
 import { MeasuresService } from '../measures/measures.service';
 import { HistogramData } from '../measures/measures';
 import { ContinuousFilterState, ContinuousSelection } from '../person-filters/person-filters';
@@ -13,6 +13,7 @@ import { selectPersonFilters, updateFamilyFilter, updatePersonFilter } from 'app
 @Component({
   selector: 'gpf-continuous-filter',
   templateUrl: './continuous-filter.component.html',
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class ContinuousFilterComponent extends ComponentValidator implements OnInit, OnChanges {

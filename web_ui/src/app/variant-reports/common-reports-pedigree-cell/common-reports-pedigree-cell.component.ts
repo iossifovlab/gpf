@@ -1,4 +1,4 @@
-import { Component, Input, ViewChild } from '@angular/core';
+import { Component, Input, ViewChild, ChangeDetectionStrategy } from '@angular/core';
 import { PedigreeComponent } from 'app/pedigree/pedigree.component';
 import { PedigreeCounter } from '../variant-reports';
 
@@ -6,6 +6,7 @@ import { PedigreeCounter } from '../variant-reports';
   selector: 'gpf-common-reports-pedigree-cell',
   templateUrl: './common-reports-pedigree-cell.component.html',
   styleUrls: ['./common-reports-pedigree-cell.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class CommonReportsPedigreeCellComponent {

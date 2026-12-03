@@ -1,16 +1,29 @@
-import { Component, EventEmitter, HostListener, Input, OnChanges, OnInit, Output, inject } from '@angular/core';
+import {
+  Component,
+  EventEmitter,
+  HostListener,
+  Input,
+  OnChanges,
+  OnInit,
+  Output,
+  inject,
+  ChangeDetectionStrategy,
+  SecurityContext
+} from '@angular/core';
+import { DomSanitizer } from '@angular/platform-browser';
 import { EditorOption } from 'angular-markdown-editor';
 import { UsersService } from 'app/users/users.service';
-import { MarkdownService } from 'ngx-markdown';
+import { marked } from 'marked';
 
 @Component({
   selector: 'gpf-markdown-editor',
   templateUrl: './markdown-editor.component.html',
   styleUrls: ['./markdown-editor.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class MarkdownEditorComponent implements OnInit, OnChanges {
-  private markdownService = inject(MarkdownService);
+  private sanitizer = inject(DomSanitizer);
   private usersService = inject(UsersService);
 
   @Input() public initialMarkdown: string;
@@ -29,8 +42,12 @@ export class MarkdownEditorComponent implements OnInit, OnChanges {
     width: 1105,
     resize: 'both',
     fullscreen: {enable: false, icons: undefined},
-    parser: (val: string) => {
-      return this.markdownService.parse(val.trim()) as string;
+    // The editor needs the preview HTML synchronously. The parse of
+    // ngx-markdown 22 is async, so the parser runs marked and the sanitizer
+    // of ngx-markdown's default options itself.
+    parser: (val: string): string => {
+      const html = marked.parse(val.trim(), { async: false });
+      return this.sanitizer.sanitize(SecurityContext.HTML, html) ?? '';
     }
   };
 

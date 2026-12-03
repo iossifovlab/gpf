@@ -191,7 +191,8 @@
           <div
             [ngClass]="regressionId + '.pvalueRegressionMale'"
             [style.background-color]="
-              measure.regressions.getReg(regressionId).pvalueRegressionMale?.toString() | getBackgroundColor
+              $safeNavigationMigration(measure.regressions.getReg(regressionId).pvalueRegressionMale?.toString())
+                | getBackgroundColor
             "
             [style.width]="'100%'"
             [attr.title]="measure.regressions.getReg(regressionId).pvalueRegressionMale | numberWithExp: '1.2-4'"
@@ -200,7 +201,8 @@
           <div
             [ngClass]="regressionId + '.pvalueRegressionFemale'"
             [style.background-color]="
-              measure.regressions.getReg(regressionId).pvalueRegressionFemale?.toString() | getBackgroundColor
+              $safeNavigationMigration(measure.regressions.getReg(regressionId).pvalueRegressionFemale?.toString())
+                | getBackgroundColor
             "
             [style.width]="'100%'"
             [attr.title]="measure.regressions.getReg(regressionId).pvalueRegressionFemale | numberWithExp: '1.2-4'"

@@ -1,4 +1,4 @@
-import { Component, Input, inject } from '@angular/core';
+import { Component, Input, inject, ChangeDetectionStrategy } from '@angular/core';
 import { EnrichmentEffectResult } from '../enrichment-query/enrichment-result';
 import { QueryService } from '../query/query.service';
 import { BrowserQueryFilter } from 'app/genotype-browser/genotype-browser';
@@ -15,6 +15,7 @@ import { setStudyTypes } from 'app/study-types/study-types.state';
   selector: '[gpf-enrichment-table-row]',
   templateUrl: './enrichment-table-row.component.html',
   styleUrls: ['./enrichment-table-row.component.css'],
+  changeDetection: ChangeDetectionStrategy.Eager,
   standalone: false
 })
 export class EnrichmentTableRowComponent {
