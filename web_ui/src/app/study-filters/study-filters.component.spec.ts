@@ -148,7 +148,7 @@ describe('StudyFiltersComponent', () => {
 
     // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
     store = TestBed.inject(Store);
-    jest.spyOn(store, 'select').mockReturnValue(of(['studyFilter1', 'studyFilter2']));
+    jest.spyOn(store, 'select').mockReturnValue(of([]));
     jest.spyOn(store, 'dispatch').mockImplementation();
 
     component.dataset = datasetMock;
@@ -177,6 +177,7 @@ describe('StudyFiltersComponent', () => {
 
     // Ensure dataset is set before ngOnInit
     component.dataset = datasetMock;
+    jest.spyOn(store, 'select').mockReturnValue(of(['studyFilter1', 'studyFilter2']));
 
     component.ngOnInit();
     flush();
