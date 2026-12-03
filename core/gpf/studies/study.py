@@ -353,6 +353,50 @@ class GenotypeData(CommonStudyMixin, ABC):
             return None
         return self.person_set_collections.get(person_set_collection_id)
 
+    def _select_report_collections(
+        self, collection_ids: list[str] | None,
+    ) -> list[PersonSetCollection]:
+        """Return the collections of the IDs, or all when the IDs are empty."""
+        if collection_ids:
+            return [
+                self.person_set_collections[collection_id]
+                for collection_id in collection_ids
+            ]
+        return list(self.person_set_collections.values())
+
+    def _report_phenotype(self, config: Box) -> list[str]:
+        """Return the values of the non-empty sets of the first collection."""
+        person_sets_config = \
+            self.config.get("person_set_collections", {})
+
+        assert person_sets_config.get("selected_person_set_collections") \
+            is not None, config
+
+        collection = self.get_person_set_collection(
+            person_sets_config.selected_person_set_collections[0],
+        )
+
+        phenotype: list[str] = []
+        assert collection is not None
+        for person_set in collection.person_sets.values():
+            if len(person_set.persons) > 0:
+                phenotype += person_set.values
+        return phenotype
+
+    def _count_probands_and_siblings(self) -> tuple[int, int]:
+        """Count the probands and the siblings that have both parents."""
+        number_of_probands = 0
+        number_of_siblings = 0
+        for family in self.families.values():
+            for person in family.members_in_order:
+                if not family.member_is_child(person.person_id):
+                    continue
+                if person.role == Role.prb:
+                    number_of_probands += 1
+                if person.role == Role.sib:
+                    number_of_siblings += 1
+        return number_of_probands, number_of_siblings
+
     def build_report(self) -> CommonReport:
         """Generate common report JSON from genotpye data study."""
         config = self.config.get("common_report", {})
@@ -361,15 +405,8 @@ class GenotypeData(CommonStudyMixin, ABC):
 
         start = time.time()
 
-        if config.selected_person_set_collections.family_report:
-            families_report_collections = [
-                self.person_set_collections[collection_id]
-                for collection_id in
-                config.selected_person_set_collections.family_report
-            ]
-        else:
-            families_report_collections = \
-                list(self.person_set_collections.values())
+        families_report_collections = self._select_report_collections(
+            config.selected_person_set_collections.family_report)
 
         families_report = FamiliesReport.from_study(
             self,
@@ -387,15 +424,8 @@ class GenotypeData(CommonStudyMixin, ABC):
 
         start = time.time()
 
-        if config.selected_person_set_collections.denovo_report:
-            denovo_report_collections = [
-                self.person_set_collections[collection_id]
-                for collection_id in
-                config.selected_person_set_collections.denovo_report
-            ]
-        else:
-            denovo_report_collections = \
-                list(self.person_set_collections.values())
+        denovo_report_collections = self._select_report_collections(
+            config.selected_person_set_collections.denovo_report)
 
         denovo_report = DenovoReport.from_genotype_study(
             self,
@@ -406,21 +436,7 @@ class GenotypeData(CommonStudyMixin, ABC):
             "COMMON REPORTS denovo report build in %.2f sec", elapsed,
         )
 
-        person_sets_config = \
-            self.config.get("person_set_collections", {})
-
-        assert person_sets_config.get("selected_person_set_collections") \
-            is not None, config
-
-        collection = self.get_person_set_collection(
-            person_sets_config.selected_person_set_collections[0],
-        )
-
-        phenotype: list[str] = []
-        assert collection is not None
-        for person_set in collection.person_sets.values():
-            if len(person_set.persons) > 0:
-                phenotype += person_set.values
+        phenotype = self._report_phenotype(config)
 
         study_type = (
             ",".join(self.study_type)
@@ -428,16 +444,8 @@ class GenotypeData(CommonStudyMixin, ABC):
             else None
         )
 
-        number_of_probands = 0
-        number_of_siblings = 0
-        for family in self.families.values():
-            for person in family.members_in_order:
-                if not family.member_is_child(person.person_id):
-                    continue
-                if person.role == Role.prb:
-                    number_of_probands += 1
-                if person.role == Role.sib:
-                    number_of_siblings += 1
+        number_of_probands, number_of_siblings = \
+            self._count_probands_and_siblings()
 
         return CommonReport({
             "id": self.study_id,
