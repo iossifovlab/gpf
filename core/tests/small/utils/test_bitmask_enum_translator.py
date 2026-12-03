@@ -171,6 +171,16 @@ def test_negative_partition_value_raises_invalid_bitmask_value() -> None:
         BitmaskEnumTranslator(main_enum_type=M, partition_by_enum_type=PNeg)
 
 
+def test_negative_float_main_value_raises_invalid_bitmask_value() -> None:
+    class MNegFloat(Enum):
+        A = -2.0
+
+    with pytest.raises(ValueError, match=re.escape(
+            "Encountered an invalid bitmask value -2.0 in enum <enum 'P'>")):
+        BitmaskEnumTranslator(
+            main_enum_type=MNegFloat, partition_by_enum_type=P)
+
+
 def test_string_main_value_raises_type_error() -> None:
     class MStr(Enum):
         A = "a"
