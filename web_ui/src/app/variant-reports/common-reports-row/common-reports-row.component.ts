@@ -13,6 +13,8 @@ import {
 } from '../common-reports-pedigree-cell/common-reports-pedigree-cell.component';
 
 @Component({
+  // An attribute selector: the host is an SVG or a table element.
+  // eslint-disable-next-line @angular-eslint/component-selector
   selector: '[gpf-common-reports-row]',
   templateUrl: './common-reports-row.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,

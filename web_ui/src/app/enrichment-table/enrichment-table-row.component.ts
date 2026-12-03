@@ -12,6 +12,8 @@ import { setVariantTypes } from 'app/variant-types/variant-types.state';
 import { setStudyTypes } from 'app/study-types/study-types.state';
 
 @Component({
+  // An attribute selector: the host is an SVG or a table element.
+  // eslint-disable-next-line @angular-eslint/component-selector
   selector: '[gpf-enrichment-table-row]',
   templateUrl: './enrichment-table-row.component.html',
   styleUrls: ['./enrichment-table-row.component.css'],

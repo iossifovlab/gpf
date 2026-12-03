@@ -7,6 +7,8 @@ import * as d3 from 'd3';
 
 @Component({
   encapsulation: ViewEncapsulation.None,
+  // An attribute selector: the host is an SVG or a table element.
+  // eslint-disable-next-line @angular-eslint/component-selector
   selector: '[gpf-histogram-range-selector-line]',
   templateUrl: './histogram-range-selector-line.component.html',
   styleUrls: ['./histogram-range-selector-line.component.css'],
