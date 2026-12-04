@@ -98,7 +98,7 @@ class VcfFamiliesGenotypes(FamiliesGenotypes):
                 all_reference = False
             if sg != (-1, -1):
                 all_unknown = False
-            if sg[0] == -1 or sg[1] == -1:
+            if -1 in sg:
                 has_unknown = True
 
             genotypes.append(sg)
