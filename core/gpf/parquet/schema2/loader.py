@@ -380,26 +380,40 @@ class ParquetLoader:
                 sv = self._deserialize_summary_variant(
                     rec["summary_variant_data"])
 
-                fvs: list[dict] = []
-                try:
-                    while sv_idx > family_reader.current_idx:
-                        next(family_reader)
-                    fvs = next(family_reader)
-                except StopIteration:
-                    pass
-
-                seen = set()
-                to_yield = []
-                for fv in fvs:
-                    fv_id = (fv["summary_index"], fv["family_id"])
-                    if fv_id not in seen:
-                        seen.add(fv_id)
-                        to_yield.append(self._deserialize_family_variant(
-                            fv["family_variant_data"], sv))
-                yield (sv, to_yield)
+                yield (sv, self._collect_family_variants(
+                    family_reader, sv_idx, sv))
 
             summary_reader.close()
             family_reader.close()
+
+    def _collect_family_variants(
+        self,
+        family_reader: MultiReader,
+        sv_idx: tuple[int, int],
+        sv: SummaryVariant,
+    ) -> list[FamilyVariant]:
+        """Read the family variants of one summary variant.
+
+        Take the next family rows at or after ``sv_idx``, keep one row
+        for each family and deserialize them with ``sv``.
+        """
+        fvs: list[dict] = []
+        try:
+            while sv_idx > family_reader.current_idx:
+                next(family_reader)
+            fvs = next(family_reader)
+        except StopIteration:
+            pass
+
+        seen = set()
+        result = []
+        for fv in fvs:
+            fv_id = (fv["summary_index"], fv["family_id"])
+            if fv_id not in seen:
+                seen.add(fv_id)
+                result.append(self._deserialize_family_variant(
+                    fv["family_variant_data"], sv))
+        return result
 
     def fetch_family_variants(
         self, region: Region | None = None,
