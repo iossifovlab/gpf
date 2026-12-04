@@ -3,11 +3,17 @@
 # names describe each test, so the tests carry no docstrings (C0114, C0116).
 # pylint: disable=W0621,C0114,C0116,W0212
 import pathlib
+import re
+import textwrap
 from typing import Any
 
 import pandas as pd
 import pytest
+from gain.genomic_resources.reference_genome import ReferenceGenome
+from gain.genomic_resources.testing import setup_genome
+from gain.utils.regions import Region
 
+from gpf.parquet.partition_descriptor import PartitionDescriptor
 from gpf.pedigrees.families_data import FamiliesData
 from gpf.query_variants.sql.schema2.base_query_builder import (
     BaseQueryBuilder,
@@ -402,3 +408,248 @@ def test_real_attr_where_refuses_bound_that_is_not_a_number(
     with pytest.raises(ValueError, match="invalid range bound"):
         any_builder._build_real_attr_where(
             [("af_allele_freq", (None, bound))])
+
+
+# _build_region_bin_heuristic
+
+REGION_BIN_CONFIG = {
+    "region_bin": {"chromosomes": "chr1,chr2", "region_length": 100},
+}
+INTEGER_REGION_BIN_CONFIG = {
+    "region_bin": {
+        **REGION_BIN_CONFIG["region_bin"], "integer_region_bins": True},
+}
+
+
+@pytest.fixture(scope="module")
+def region_genome(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> ReferenceGenome:
+    root_path = tmp_path_factory.mktemp("region_genome")
+    return setup_genome(
+        root_path / "genome.fa",
+        textwrap.dedent(f"""
+            >chr1
+            {250 * "ACGT"}
+            >chr2
+            {125 * "ACGT"}
+            >chrX
+            {75 * "ACGT"}
+            """),
+    )
+
+
+def _summary_region_builder(
+    families: FamiliesData,
+    partition_config: dict[str, Any],
+    genome: ReferenceGenome | None,
+    *,
+    region_bin_column: bool = True,
+) -> SummaryQueryBuilder:
+    schema = dict(SUMMARY_ALLELE_SCHEMA)
+    if region_bin_column:
+        schema["region_bin"] = "string"
+    result = SummaryQueryBuilder(
+        dialect=Dialect(),
+        db="db",
+        summary_allele_table="summary_alleles",
+        pedigree_table="pedigree",
+        summary_allele_schema=schema,
+        partition_config=partition_config,
+        pedigree_schema=PEDIGREE_SCHEMA,
+        families=families,
+        gene_models=None,
+    )
+    result.reference_genome = genome
+    return result
+
+
+@pytest.fixture
+def region_builder(
+    families: FamiliesData,
+    region_genome: ReferenceGenome,
+) -> SummaryQueryBuilder:
+    return _summary_region_builder(families, REGION_BIN_CONFIG, region_genome)
+
+
+@pytest.fixture
+def integer_region_builder(
+    families: FamiliesData,
+    region_genome: ReferenceGenome,
+) -> SummaryQueryBuilder:
+    return _summary_region_builder(
+        families, INTEGER_REGION_BIN_CONFIG, region_genome)
+
+
+def _in_lists(clause: str) -> dict[str, list[str]]:
+    """Map each column of the clause to the sorted bins of its list."""
+    result = {}
+    for part in clause.split(" AND "):
+        match = re.fullmatch(r"(\S+) IN \((.*)\)", part)
+        assert match is not None, part
+        result[match.group(1)] = sorted(match.group(2).split(","))
+    return result
+
+
+def test_region_bins_region_over_three_bins(
+    region_builder: SummaryQueryBuilder,
+) -> None:
+    clause = region_builder._build_region_bin_heuristic(
+        [Region("chr1", 50, 250)])
+
+    assert _in_lists(clause) == {
+        "sa.region_bin": ["'chr1_0'", "'chr1_1'", "'chr1_2'"],
+    }
+
+
+@pytest.mark.parametrize("regions", [None, []])
+def test_region_bins_no_regions_is_empty(
+    region_builder: SummaryQueryBuilder,
+    regions: list[Region] | None,
+) -> None:
+    assert region_builder._build_region_bin_heuristic(regions) == ""
+
+
+def test_region_bins_config_without_region_bins_is_empty(
+    families: FamiliesData,
+    region_genome: ReferenceGenome,
+) -> None:
+    builder = _summary_region_builder(
+        families, NO_PARTITIONING_PROPERTIES, region_genome)
+
+    assert builder._build_region_bin_heuristic(
+        [Region("chr1", 1, 10)]) == ""
+
+
+def test_region_bins_flat_dict_of_partition_descriptor_is_empty(
+    families: FamiliesData,
+    region_genome: ReferenceGenome,
+) -> None:
+    # SqlSchema2Variants passes this flat dict. parse_dict reads region
+    # bins only from the nested form, so the heuristic adds nothing.
+    flat_config = PartitionDescriptor.parse_dict(REGION_BIN_CONFIG).to_dict()
+    builder = _summary_region_builder(families, flat_config, region_genome)
+
+    assert builder._build_region_bin_heuristic(
+        [Region("chr1", 50, 250)]) == ""
+
+
+def test_region_bins_integer_bins_are_not_quoted(
+    integer_region_builder: SummaryQueryBuilder,
+) -> None:
+    clause = integer_region_builder._build_region_bin_heuristic(
+        [Region("chr1", 50, 250)])
+
+    assert _in_lists(clause) == {"sa.region_bin": ["0", "1", "2"]}
+
+
+def test_region_bins_other_chromosome_is_other_bin(
+    region_builder: SummaryQueryBuilder,
+) -> None:
+    clause = region_builder._build_region_bin_heuristic(
+        [Region("chrX", 10, 20)])
+
+    assert clause == "sa.region_bin IN ('other_0')"
+
+
+def test_region_bins_other_chromosome_integer_bin(
+    integer_region_builder: SummaryQueryBuilder,
+) -> None:
+    clause = integer_region_builder._build_region_bin_heuristic(
+        [Region("chrX", 10, 20)])
+
+    assert clause == "sa.region_bin IN (10000000)"
+
+
+def test_region_bins_region_without_start_and_stop_is_whole_chromosome(
+    region_builder: SummaryQueryBuilder,
+) -> None:
+    clause = region_builder._build_region_bin_heuristic([Region("chr2")])
+
+    assert _in_lists(clause) == {
+        "sa.region_bin": [f"'chr2_{index}'" for index in range(5)],
+    }
+
+
+def test_region_bins_regions_that_share_a_bin_list_it_once(
+    region_builder: SummaryQueryBuilder,
+) -> None:
+    clause = region_builder._build_region_bin_heuristic(
+        [Region("chr1", 1, 50), Region("chr1", 60, 120)])
+
+    assert _in_lists(clause) == {"sa.region_bin": ["'chr1_0'", "'chr1_1'"]}
+
+
+def test_region_bins_one_position_region_is_one_bin(
+    region_builder: SummaryQueryBuilder,
+) -> None:
+    clause = region_builder._build_region_bin_heuristic(
+        [Region("chr1", 150, 150)])
+
+    assert clause == "sa.region_bin IN ('chr1_1')"
+
+
+def test_region_bins_stop_past_chromosome_end_is_clipped(
+    region_builder: SummaryQueryBuilder,
+) -> None:
+    clause = region_builder._build_region_bin_heuristic(
+        [Region("chr2", 450, 9999)])
+
+    assert clause == "sa.region_bin IN ('chr2_4')"
+
+
+def test_region_bins_builder_without_region_bin_column_is_empty(
+    families: FamiliesData,
+    region_genome: ReferenceGenome,
+) -> None:
+    builder = _summary_region_builder(
+        families, REGION_BIN_CONFIG, region_genome,
+        region_bin_column=False)
+
+    assert builder._build_region_bin_heuristic(
+        [Region("chr1", 1, 10)]) == ""
+
+
+def test_region_bins_family_builder_filters_both_tables(
+    families: FamiliesData,
+    region_genome: ReferenceGenome,
+) -> None:
+    builder = FamilyQueryBuilder(
+        dialect=Dialect(),
+        db="db",
+        family_variant_table="family_alleles",
+        summary_allele_table="summary_alleles",
+        pedigree_table="pedigree",
+        family_variant_schema={
+            **FAMILY_VARIANT_SCHEMA, "region_bin": "string"},
+        summary_allele_schema={
+            **SUMMARY_ALLELE_SCHEMA, "region_bin": "string"},
+        table_properties=REGION_BIN_CONFIG,
+        pedigree_schema=PEDIGREE_SCHEMA,
+        families=families,
+        gene_models=None,
+    )
+    builder.reference_genome = region_genome
+
+    clause = builder._build_region_bin_heuristic([Region("chr1", 1, 10)])
+
+    assert clause == \
+        "fa.region_bin IN ('chr1_0') AND sa.region_bin IN ('chr1_0')"
+
+
+def test_region_bins_chromosome_missing_from_genome_raises_key_error(
+    region_builder: SummaryQueryBuilder,
+) -> None:
+    # Pinned odd behavior: #1513 tracks the fix.
+    with pytest.raises(KeyError, match="chr7"):
+        region_builder._build_region_bin_heuristic([Region("chr7", 1, 10)])
+
+
+def test_region_bins_without_reference_genome_raises_assertion_error(
+    families: FamiliesData,
+) -> None:
+    # Pinned odd behavior: #1513 tracks the fix.
+    builder = _summary_region_builder(families, REGION_BIN_CONFIG, None)
+
+    with pytest.raises(AssertionError):
+        builder._build_region_bin_heuristic([Region("chr1", 1, 10)])
