@@ -261,9 +261,7 @@ describe('StudyFiltersComponent restore of saved study filters', () => {
 
     fixture.detectChanges();
     datasets$.next([datasetMock, datasetMock2]);
-    // The tab bar renders after the first change detection, and master already raises
-    // NG0100 for that case (#1530). Skip checkNoChanges in this step only.
-    fixture.detectChanges(false);
+    fixture.detectChanges();
 
     expect(updateStateSpy).toHaveBeenCalledTimes(1);
     expect(updateStateSpy).toHaveBeenCalledWith(new Set(['studyFilter1', 'studyFilter2']));
