@@ -22,11 +22,6 @@ import { CUSTOM_ELEMENTS_SCHEMA, provideZoneChangeDetection } from '@angular/cor
 import { resetStudyFilters, setStudyFilters } from './study-filters.state';
 import { StudyFiltersTreeComponent } from 'app/treelist-checkbox/treelist-checkbox.component';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const datasetConfigMock: any = {
-  studies: ['test_name1', 'test_name2']
-};
-
 class DatasetsComponentMock {
   public datasets = {datasetTrees: [DatasetNode]};
 }
