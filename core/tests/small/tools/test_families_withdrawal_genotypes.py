@@ -2,6 +2,7 @@
 import logging
 import pathlib
 from collections.abc import Generator
+from typing import cast
 
 import pyarrow.parquet as pq
 import pytest
@@ -11,10 +12,14 @@ from gpf.genotype_storage.genotype_storage_registry import (
     get_genotype_storage_factory,
 )
 from gpf.gpf_instance.gpf_instance import GPFInstance
+from gpf.studies.study import GenotypeDataStudy
 from gpf.testing.foobar_import import foobar_gpf
 from gpf.testing.import_helpers import vcf_study
 from gpf.tools import families_withdrawal_genotypes
-from gpf.tools.families_withdrawal_genotypes import main
+from gpf.tools.families_withdrawal_genotypes import (
+    _remove_from_genotype_leaf,
+    main,
+)
 
 
 def _build_two_family(
@@ -355,3 +360,231 @@ def test_genotype_unknown_study_exits() -> None:
     with pytest.raises(SystemExit) as exc:
         main(["no_such_study", "f1"], gpf_instance=_FakeInstance())  # type: ignore[arg-type]
     assert exc.value.code == 1
+
+
+def _register_inmemory(
+    gpf: GPFInstance, tmp_path: pathlib.Path, *, default: bool,
+) -> None:
+    storage = get_genotype_storage_factory("inmemory")({
+        "id": "mem",
+        "storage_type": "inmemory",
+        "dir": str(tmp_path / "mem"),
+    })
+    if default:
+        gpf.genotype_storages.register_default_storage(storage)
+    else:
+        gpf.genotype_storages.register_genotype_storage(storage)
+
+
+def _remove_f1(gpf: GPFInstance, *, dry_run: bool = False) -> None:
+    _remove_from_genotype_leaf(
+        cast(GenotypeDataStudy, gpf.get_genotype_data("two_fam_study")),
+        gpf, {"f1"},
+        dry_run=dry_run, backup=True, stamp="20260625T100000Z",
+    )
+
+
+def test_leaf_non_duckdb_parquet_storage_exits(
+    two_family_gpf: GPFInstance,
+    tmp_path: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _register_inmemory(two_family_gpf, tmp_path, default=False)
+    study = two_family_gpf.get_genotype_data("two_fam_study")
+    study.config["genotype_storage"]["id"] = "mem"
+
+    with pytest.raises(SystemExit) as exc, caplog.at_level(logging.ERROR):
+        _remove_f1(two_family_gpf)
+
+    assert exc.value.code == 1
+    assert caplog.messages == [(
+        "[two_fam_study] storage type InmemoryGenotypeStorage is not "
+        "duckdb_parquet; cannot rewrite"
+    )]
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_leaf_missing_pedigree_exits(
+    two_family_gpf: GPFInstance,
+    caplog: pytest.LogCaptureFixture,
+    dry_run: bool,
+) -> None:
+    ped_path = _ped_path(two_family_gpf)
+    ped_path.unlink()
+
+    with pytest.raises(SystemExit) as exc, caplog.at_level(logging.ERROR):
+        _remove_f1(two_family_gpf, dry_run=dry_run)
+
+    assert exc.value.code == 1
+    assert caplog.messages == [
+        f"[two_fam_study] pedigree not found: {ped_path}",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("dry_run", "tag"), [(False, ""), (True, " [dry-run]")],
+)
+def test_leaf_logs_row_counts_with_dry_run_tag(
+    two_family_gpf: GPFInstance,
+    caplog: pytest.LogCaptureFixture,
+    dry_run: bool,
+    tag: str,
+) -> None:
+    with caplog.at_level(
+        logging.INFO, logger=families_withdrawal_genotypes.__name__,
+    ):
+        _remove_f1(two_family_gpf, dry_run=dry_run)
+
+    assert [
+        r.getMessage() for r in caplog.records
+        if r.name == families_withdrawal_genotypes.__name__
+    ] == [
+        f"[two_fam_study] pedigree: 6 → 3 rows (3 removed){tag}",
+        (
+            "[two_fam_study] family-variant Parquet files left untouched; "
+            f"withdrawn families become inaccessible at query time{tag}"
+        ),
+    ]
+
+
+def test_leaf_pedigree_not_parquet_scan_exits(
+    two_family_gpf: GPFInstance,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    study = two_family_gpf.get_genotype_data("two_fam_study")
+    study.config["genotype_storage"]["tables"]["pedigree"] = (
+        "pedigree.parquet"
+    )
+
+    with pytest.raises(SystemExit) as exc, caplog.at_level(logging.ERROR):
+        _remove_f1(two_family_gpf)
+
+    assert exc.value.code == 1
+    assert caplog.messages == [(
+        "[two_fam_study] could not resolve pedigree path from study "
+        "config: not a parquet_scan('<path>') expression: "
+        "'pedigree.parquet'"
+    )]
+
+
+def test_leaf_empty_storage_id_falls_back_to_default_storage(
+    two_family_gpf: GPFInstance,
+    tmp_path: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Odd behavior pinned until #1516: an empty id acts like a missing id.
+    _register_inmemory(two_family_gpf, tmp_path, default=True)
+    study = two_family_gpf.get_genotype_data("two_fam_study")
+    study.config["genotype_storage"]["id"] = ""
+
+    with pytest.raises(SystemExit) as exc, caplog.at_level(logging.ERROR):
+        _remove_f1(two_family_gpf)
+
+    assert exc.value.code == 1
+    assert caplog.messages == [(
+        "[two_fam_study] storage type InmemoryGenotypeStorage is not "
+        "duckdb_parquet; cannot rewrite"
+    )]
+
+
+def test_leaf_unknown_storage_id_raises_registry_error(
+    two_family_gpf: GPFInstance,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Odd behavior pinned until #1516: no log and no exit code 1.
+    study = two_family_gpf.get_genotype_data("two_fam_study")
+    study.config["genotype_storage"]["id"] = "nope"
+
+    with pytest.raises(ValueError, match=r"^unknown storage id: <nope>$"), \
+            caplog.at_level(logging.ERROR):
+        _remove_f1(two_family_gpf)
+
+    assert caplog.messages == []
+
+
+def test_leaf_none_pedigree_raises_assertion_error(
+    two_family_gpf: GPFInstance,
+) -> None:
+    # Odd behavior pinned until #1516: the except clause misses it.
+    study = two_family_gpf.get_genotype_data("two_fam_study")
+    study.config["genotype_storage"]["tables"]["pedigree"] = None
+
+    with pytest.raises(AssertionError):
+        _remove_f1(two_family_gpf)
+
+
+def test_main_reads_sys_argv_when_argv_is_none(
+    two_family_gpf: GPFInstance,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "sys.argv",
+        ["families_withdrawal_genotypes", "two_fam_study", "f1"],
+    )
+
+    main(gpf_instance=two_family_gpf)
+
+    ped_after = pq.read_table(_ped_path(two_family_gpf))
+    assert set(ped_after.column("family_id").to_pylist()) == {"f2"}
+
+
+@pytest.mark.parametrize(
+    ("extra_args", "expected_build_arg"),
+    [
+        ([], None),
+        (["--instance", "some/gpf_instance.yaml"], "some/gpf_instance.yaml"),
+    ],
+)
+def test_main_builds_instance_when_none_given(
+    two_family_gpf: GPFInstance,
+    monkeypatch: pytest.MonkeyPatch,
+    extra_args: list[str],
+    expected_build_arg: str | None,
+) -> None:
+    build_args: list[object] = []
+
+    def fake_build(config_filename: object = None) -> GPFInstance:
+        build_args.append(config_filename)
+        return two_family_gpf
+
+    monkeypatch.setattr(
+        families_withdrawal_genotypes.GPFInstance, "build",
+        staticmethod(fake_build),
+    )
+
+    main([*extra_args, "--dry-run", "two_fam_study", "f1"])
+
+    assert build_args == [expected_build_arg]
+
+
+class _GroupStudy:
+    is_group = True
+
+
+class _GroupInstance:
+    """Fake instance whose study is a group."""
+
+    def get_genotype_data(self, study_id: str) -> _GroupStudy:
+        assert study_id == "group_study"
+        return _GroupStudy()
+
+
+def test_main_group_study_exits(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(
+        families_withdrawal_genotypes, "require_study_kind",
+        lambda *_args, **_kwargs: None,
+    )
+
+    with pytest.raises(SystemExit) as exc, caplog.at_level(logging.ERROR):
+        main(
+            ["group_study", "f1"],
+            gpf_instance=cast(GPFInstance, _GroupInstance()),
+        )
+
+    assert exc.value.code == 1
+    assert caplog.messages == [
+        "study 'group_study' is a group; pass a leaf study ID instead",
+    ]
