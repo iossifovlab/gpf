@@ -230,6 +230,7 @@ A command for one workspace member includes its own
 
 ```bash
 cd core && uv run --no-sync pytest -v tests/small/
+cd core && uv run --no-sync pytest -v -n 5 tests/integration/
 cd web_api && uv run --no-sync pytest -v -n 5 gpf_web/
 cd core && uv run --no-sync mypy gpf
 cd web_api && uv run --no-sync mypy --config-file mypy.ini \
