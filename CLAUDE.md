@@ -249,6 +249,17 @@ The `-p` list is the `mypyTarget` of the `web_api` stage
 fails when a mypy command in `CLAUDE.md` or `README.md`
 differs from its `mypyTarget`.
 
+For the full core integration suite, panel gates use five
+pytest workers within the 540-second limit. Run this command
+from the prepared worktree root:
+
+```bash
+cd core && uv run --no-sync pytest -v -n 5 tests/integration/
+```
+
+Set `TMPDIR` and `XDG_CACHE_HOME` to run-specific directories
+under the worktree's ignored `.tmp/` directory.
+
 ## Commands
 
 ### Testing
