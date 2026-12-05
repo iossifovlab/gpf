@@ -1,12 +1,20 @@
 # pylint: disable=W0621,C0114,C0116,W0212,W0613
 
+from pathlib import Path
+
 import pytest
+from gain.genomic_resources.testing import setup_pedigree, setup_vcf
 from gain.utils.regions import Region
 
+from gpf.duckdb_storage.duckdb_legacy_genotype_storage import (
+    DuckDbLegacyStorage,
+)
 from gpf.genotype_storage.genotype_storage_registry import (
     GenotypeStorageRegistry,
 )
 from gpf.studies.study import GenotypeData
+from gpf.testing.foobar_import import foobar_gpf
+from gpf.testing.import_helpers import vcf_study
 
 QUOTED_CHROM = "nope' OR '1'='1"
 # The storage filters the region in Python after the SQL query, so only the
@@ -53,3 +61,44 @@ def test_summary_queries(
         ),
     )
     assert len(vs) == ecount
+
+
+def test_legacy_study_applies_every_categorical_attribute(
+    tmp_path: Path, request: pytest.FixtureRequest,
+) -> None:
+    storage = DuckDbLegacyStorage({
+        "id": "legacy",
+        "storage_type": "duckdb_legacy",
+        "db": "storage.db",
+        "base_dir": str(tmp_path),
+    })
+    instance = foobar_gpf(tmp_path, storage)
+    request.addfinalizer(instance.shutdown)
+    pedigree = setup_pedigree(
+        tmp_path / "input.ped",
+        """
+        familyId personId dadId momId sex status role
+        f1       p1       0     0     2   2      prb
+        """)
+    vcf = setup_vcf(
+        tmp_path / "input.vcf.gz",
+        """
+        ##fileformat=VCFv4.2
+        ##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+        ##contig=<ID=foo>
+        #CHROM POS ID REF ALT QUAL FILTER INFO FORMAT p1
+        foo    7   .  a   T   .    .      .    GT     0/1
+        foo    8   .  a   T   .    .      .    GT     1/1
+        foo    9   .  b   T   .    .      .    GT     0/1
+        """)
+    study = vcf_study(
+        tmp_path, "categorical_filters", pedigree, [vcf],
+        gpf_instance=instance)
+
+    positions = sorted(variant.position for variant in study.query_variants(
+        categorical_attr_filter=[
+            ("reference", ["a", "b"]), ("af_allele_count", [1]),
+        ],
+    ))
+
+    assert positions == [7, 9]
