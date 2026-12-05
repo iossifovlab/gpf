@@ -285,6 +285,6 @@ def test_plain_values_keep_their_sql_text(
     iterable = builder._build_iterable_string_attr_where(
         "sa.reference", ["abc", "def"])
 
-    assert categorical == "sa.reference = 'abc' OR sa.reference = 'def'"
+    assert categorical == "(sa.reference = 'abc' OR sa.reference = 'def')"
     assert regions == f"( sa.{esc}chromosome{esc} = 'chr1' )"
     assert iterable == "(  sa.reference in (  'abc' , 'def'  )  )"

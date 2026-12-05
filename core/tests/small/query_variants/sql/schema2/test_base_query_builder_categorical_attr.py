@@ -101,18 +101,18 @@ def test_empty_values_give_is_not_null_in_parentheses(
         "(sa.reference is not null)"
 
 
-def test_string_values_give_or_terms_without_parentheses(
+def test_string_values_give_grouped_or_terms(
     summary_builder: SummaryQueryBuilder,
 ) -> None:
     assert _where(summary_builder, [("reference", ["a", "b"])]) == \
-        "sa.reference = 'a' OR sa.reference = 'b'"
+        "(sa.reference = 'a' OR sa.reference = 'b')"
 
 
 def test_int_values_give_or_terms_without_quotes(
     summary_builder: SummaryQueryBuilder,
 ) -> None:
     assert _where(summary_builder, [("af_allele_count", [1, 2])]) == \
-        "sa.af_allele_count = 1 OR sa.af_allele_count = 2"
+        "(sa.af_allele_count = 1 OR sa.af_allele_count = 2)"
 
 
 def test_bool_value_counts_as_int(
@@ -140,7 +140,7 @@ def test_string_values_count_as_a_list_of_characters(
     summary_builder: SummaryQueryBuilder,
 ) -> None:
     assert _where(summary_builder, [("reference", "ab")]) == \
-        "sa.reference = 'a' OR sa.reference = 'b'"
+        "(sa.reference = 'a' OR sa.reference = 'b')"
 
 
 @pytest.mark.parametrize("values", [[1, "x"], [1.5], [None]])
@@ -238,15 +238,17 @@ def test_column_in_both_schemas_uses_the_summary_accessor(
         "sa.reference = 'a'"
 
 
-def test_fragments_join_with_and_and_mix_with_or(
+def test_and_joins_grouped_alternatives_for_each_attribute(
     summary_builder: SummaryQueryBuilder,
 ) -> None:
     where = _where(
         summary_builder,
-        [("reference", ["a", "b"]), ("af_allele_count", [1])])
+        [("reference", ["a", "b"]), ("af_allele_count", [1, 2])])
 
-    assert where == \
-        "sa.reference = 'a' OR sa.reference = 'b' AND sa.af_allele_count = 1"
+    assert where == (
+        "(sa.reference = 'a' OR sa.reference = 'b') AND "
+        "(sa.af_allele_count = 1 OR sa.af_allele_count = 2)"
+    )
 
 
 def test_fragments_keep_the_order_of_the_entries(
