@@ -354,12 +354,12 @@ class RawFamilyVariants(abc.ABC):
                 allele, inheritance, real_attr_filter, frequency_filter,
                 ultra_rare=ultra_rare, genes=genes, effect_types=effect_types):
             return False
-        if variant_type is not None:
-            return variant_type(allele.allele_type.value)
-
         # `allele_index == 0` is the body of `is_reference_allele`. It
         # skips one property call on the unfiltered path.
-        if (
+        if variant_type is not None:
+            if not variant_type(allele.allele_type.value):
+                return False
+        elif (
             allele.allele_index == 0
             and not return_reference
             and not return_unknown

@@ -9,8 +9,12 @@ from gain.utils.regions import Region
 from gpf.duckdb_storage.duckdb_legacy_genotype_storage import (
     DuckDbLegacyStorage,
 )
+from gpf.genotype_storage.genotype_storage import GenotypeStorage
 from gpf.genotype_storage.genotype_storage_registry import (
     GenotypeStorageRegistry,
+)
+from gpf.inmemory_storage.inmemory_genotype_storage import (
+    InmemoryGenotypeStorage,
 )
 from gpf.studies.study import GenotypeData
 from gpf.testing.foobar_import import foobar_gpf
@@ -102,3 +106,65 @@ def test_legacy_study_applies_every_categorical_attribute(
     ))
 
     assert positions == [7, 9]
+
+
+@pytest.fixture(params=["inmemory", "duckdb_legacy"])
+def member_filter_storage(
+    tmp_path: Path, request: pytest.FixtureRequest,
+) -> GenotypeStorage:
+    if request.param == "duckdb_legacy":
+        return DuckDbLegacyStorage({
+            "id": "legacy",
+            "storage_type": "duckdb_legacy",
+            "db": "storage.db",
+            "base_dir": str(tmp_path),
+        })
+    return InmemoryGenotypeStorage({
+        "id": "inmemory",
+        "storage_type": "inmemory",
+        "dir": str(tmp_path),
+    })
+
+
+@pytest.mark.parametrize(
+    "member_filter, variant_type",
+    [
+        ({"affected_statuses": "affected"}, None),
+        ({"affected_statuses": "affected"}, "sub"),
+        ({"roles": "prb"}, "sub"),
+    ],
+)
+def test_member_filter_matches_only_the_allele_carried_by_the_proband(
+    tmp_path: Path,
+    request: pytest.FixtureRequest,
+    member_filter_storage: GenotypeStorage,
+    member_filter: dict[str, str],
+    variant_type: str | None,
+) -> None:
+    instance = foobar_gpf(tmp_path, member_filter_storage)
+    request.addfinalizer(instance.shutdown)
+    pedigree = setup_pedigree(
+        tmp_path / "input.ped",
+        """
+        familyId personId dadId momId sex status role
+        f1       dad      0     0     1   1      dad
+        f1       mom      0     0     2   1      mom
+        f1       prb      dad   mom   2   2      prb
+        f1       sib      dad   mom   1   1      sib
+        """)
+    vcf = setup_vcf(
+        tmp_path / "input.vcf.gz",
+        """
+        ##fileformat=VCFv4.2
+        ##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+        ##contig=<ID=foo>
+        #CHROM POS ID REF ALT QUAL FILTER INFO FORMAT dad mom prb sib
+        foo    7   .  a   T,G .    .      .    GT     0/0 0/0 0/1 0/2
+        """)
+    study = vcf_study(
+        tmp_path, "member_filter", pedigree, [vcf], gpf_instance=instance)
+
+    variants = list(study.query_variants(
+        variant_type=variant_type, **member_filter))
+
+    assert [variant.matched_alleles_indexes for variant in variants] == [[1]]
