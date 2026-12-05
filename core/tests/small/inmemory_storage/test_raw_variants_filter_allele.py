@@ -144,7 +144,7 @@ def test_empty_inheritance_list_accepts_each_allele(trio: Family) -> None:
         ({"score": 0.5}, (0.0, 1.0), True),
         ({"score": 1.5}, (0.0, 1.0), False),
         ({}, (0.0, 1.0), False),
-        ({"score": None}, (None, 1.0), True),
+        ({"score": None}, (None, 1.0), False),
         ({"score": None}, (0.0, 1.0), False),
     ],
 )

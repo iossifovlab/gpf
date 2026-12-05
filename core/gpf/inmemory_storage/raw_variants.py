@@ -172,12 +172,12 @@ class RawFamilyVariants(abc.ABC):
     def filter_real_attr(
         allele: SummaryAllele,
         real_attr_filter: RealAttrFilterType, *,
-        is_frequency: bool = False,  # ruff: ignore[unused-static-method-argument]
+        is_frequency: bool = False,
     ) -> bool:
-        # pylint: disable=unused-argument
         """Return True if allele's attrs are within bounds.
 
         The bounds are specified in real_attr_filter.
+        Null values pass only frequency filters without a lower bound.
         """
         result = []
         for key, ranges in real_attr_filter:
@@ -186,13 +186,14 @@ class RawFamilyVariants(abc.ABC):
 
             val = allele.get_attribute(key)
             rmin, rmax = ranges
-            if rmin is None:
-                result.append(rmax is None or val is None or val <= rmax)
+            if val is None:
+                result.append(is_frequency and rmin is None)
+            elif rmin is None:
+                result.append(rmax is None or val <= rmax)
             elif rmax is None:
-                result.append(val is not None and val >= rmin)
+                result.append(val >= rmin)
             else:
-                result.append(
-                    val is not None and (rmin <= val <= rmax))
+                result.append(rmin <= val <= rmax)
         return all(result)
 
     @staticmethod
