@@ -6,6 +6,7 @@ import duckdb
 import pandas as pd
 import yaml
 from gain.genomic_resources.gene_models import GeneModels
+from gain.genomic_resources.reference_genome import ReferenceGenome
 
 from gpf.duckdb_storage.duckdb_connection_factory import (
     DuckDbConnectionFactory,
@@ -138,6 +139,7 @@ class DuckDbVariants(SqlSchema2Variants):
         pedigree_table: str,
         meta_table: str,
         gene_models: GeneModels | None = None,
+        reference_genome: ReferenceGenome | None = None,
     ) -> None:
         self.connection_factory = connection_factory
         assert self.connection_factory is not None
@@ -149,7 +151,8 @@ class DuckDbVariants(SqlSchema2Variants):
             summary_allele_table=summary_allele_table,
             pedigree_table=pedigree_table,
             meta_table=meta_table,
-            gene_models=gene_models)
+            gene_models=gene_models,
+            reference_genome=reference_genome)
         assert pedigree_table, pedigree_table
         self.start_time = time.time()
 

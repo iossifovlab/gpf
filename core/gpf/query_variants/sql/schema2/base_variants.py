@@ -4,6 +4,7 @@ from typing import Any
 
 import pandas as pd
 from gain.genomic_resources.gene_models import GeneModels
+from gain.genomic_resources.reference_genome import ReferenceGenome
 from gain.utils.regions import Region
 
 from gpf.inmemory_storage.raw_variants import RawFamilyVariants
@@ -39,6 +40,7 @@ class SqlSchema2Variants(QueryVariantsBase):
         pedigree_table: str,
         meta_table: str,
         gene_models: GeneModels | None = None,
+        reference_genome: ReferenceGenome | None = None,
     ):
         assert pedigree_table
 
@@ -51,6 +53,7 @@ class SqlSchema2Variants(QueryVariantsBase):
         self.pedigree_table = pedigree_table
         self.meta_table = meta_table
         self.gene_models = gene_models
+        self.reference_genome = reference_genome
 
         self.pedigree_schema = self._fetch_schema(self.pedigree_table)
         ped_df = self._fetch_pedigree()
@@ -149,10 +152,11 @@ class SqlSchema2Variants(QueryVariantsBase):
             self.summary_allele_table,
             self.pedigree_table,
             summary_allele_schema=self.summary_allele_schema,
-            partition_config=self.partition_descriptor.to_dict(),
+            partition_config=self.partition_descriptor,
             pedigree_schema=self.pedigree_schema,
             families=self.families,
             gene_models=self.gene_models,
+            reference_genome=self.reference_genome,
         )
         if limit is None or limit < 0:
             query_limit = None
@@ -259,11 +263,12 @@ class SqlSchema2Variants(QueryVariantsBase):
             self.pedigree_table,
             family_variant_schema=self.family_variant_schema,
             summary_allele_schema=self.summary_allele_schema,
-            table_properties=self.partition_descriptor.to_dict(),
+            table_properties=self.partition_descriptor,
             pedigree_schema=self.pedigree_schema,
             families=self.families,
             gene_models=self.gene_models,
             do_join_allele_in_members=do_join_allele_in_members,
+            reference_genome=self.reference_genome,
         )
 
         query = query_builder.build_query(
