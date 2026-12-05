@@ -47,9 +47,20 @@ class QueryVariants(abc.ABC):
         Transform roles arguments into singular roles argument.
 
         Helper method for supporting legacy backends.
+
+        Raises ValueError if combined and split roles are both supplied.
+        To require both predicates, pass one expression in `roles`, such as
+        `roles="(sib) and (prb)"`. To keep only the child filter in that
+        example, pass `roles_in_child="prb"` alone.
         """
         if roles_in_child is None and roles_in_parent is None:
             return roles
+        if roles is not None:
+            raise ValueError(
+                "roles cannot be combined with roles_in_parent or "
+                "roles_in_child. Use a single explicit expression in roles "
+                "to require multiple predicates, or pass only the split "
+                "arguments to keep their filters.")
         if roles_in_parent and roles_in_child:
             return f"({roles_in_parent}) and ({roles_in_child})"
         return roles_in_child or roles_in_parent
