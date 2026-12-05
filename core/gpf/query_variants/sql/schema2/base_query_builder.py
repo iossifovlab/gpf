@@ -648,27 +648,25 @@ class BaseQueryBuilder(ABC):
 
             if values is None:
                 query.append(f"({attr_name} is null)")
-            elif len(values) == 0:
+                continue
+            if len(values) == 0:
                 query.append(f"({attr_name} is not null)")
-            elif all(isinstance(v, str) for v in values):
+                continue
+            if all(isinstance(v, str) for v in values):
                 conditions = [
                     f"{attr_name} = {self._string_literal(str(v))}"
                     for v in values
                 ]
-                query.append(
-                    " OR ".join(conditions),
-                )
             elif all(isinstance(v, int) for v in values):
                 conditions = [
                     f"{attr_name} = {v}"
                     for v in values
                 ]
-                query.append(
-                    " OR ".join(conditions),
-                )
             else:
                 raise TypeError(
                     f"unexpected type in categorical filter: {values}")
+            clause = " OR ".join(conditions)
+            query.append(f"({clause})" if len(conditions) > 1 else clause)
         return " AND ".join(query)
 
     def _build_ultra_rare_where(self, *, ultra_rare: bool) -> str:
