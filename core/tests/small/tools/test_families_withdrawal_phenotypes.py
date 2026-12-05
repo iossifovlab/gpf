@@ -1,13 +1,16 @@
 # pylint: disable=redefined-outer-name,C0114,C0116
+import logging
 import pathlib
 import textwrap
+from typing import cast
 
 import duckdb
 import pytest
 from gain.genomic_resources.testing import setup_pedigree
 
+from gpf.gpf_instance.gpf_instance import GPFInstance
 from gpf.pheno.common import DestinationConfig, PhenoImportConfig
-from gpf.pheno.pheno_data import PhenotypeStudy
+from gpf.pheno.pheno_data import PhenotypeGroup, PhenotypeStudy
 from gpf.pheno.pheno_import import import_pheno_data
 from gpf.tools import families_withdrawal_phenotypes
 from gpf.tools.families_withdrawal_phenotypes import (
@@ -324,3 +327,120 @@ def test_pheno_main_unknown_study_exits() -> None:
     with pytest.raises(SystemExit) as exc:
         main(["no_such_study", "fam1"], gpf_instance=_FakeInstance())  # type: ignore[arg-type]
     assert exc.value.code == 1
+
+
+class _AnyPhenoInstance:
+    """Fake instance that hands main() any object for one pheno id."""
+
+    def __init__(self, pheno_id: str, pheno: object) -> None:
+        self._pheno_id = pheno_id
+        self._pheno = pheno
+
+    def get_genotype_data_ids(self) -> list[str]:
+        return []
+
+    def get_phenotype_data_ids(self) -> list[str]:
+        return [self._pheno_id]
+
+    def get_phenotype_data(self, study_id: str) -> object:
+        assert study_id == self._pheno_id
+        return self._pheno
+
+
+def test_pheno_main_group_exits(
+    pheno_study: PhenotypeStudy,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    group = PhenotypeGroup("grp", None, [pheno_study], add_to_parents=False)
+
+    with pytest.raises(SystemExit) as exc, caplog.at_level(logging.ERROR):
+        main(
+            ["grp", "fam1"],
+            gpf_instance=cast(GPFInstance, _AnyPhenoInstance("grp", group)),
+        )
+
+    assert exc.value.code == 1
+    assert caplog.messages == [
+        "study 'grp' is a phenotype group; pass a leaf study ID instead",
+    ]
+    assert _count(
+        pheno_study.db.dbfile,
+        "SELECT COUNT(*) FROM person WHERE family_id = 'fam1'",
+    ) == 3
+
+
+@pytest.mark.parametrize(
+    ("pheno", "type_name"),
+    [
+        (object(), "object"),
+        # Odd behavior pinned until #1517: a missing study reads as a
+        # wrong type, not as a missing study.
+        (None, "NoneType"),
+    ],
+)
+def test_pheno_main_unexpected_type_exits(
+    caplog: pytest.LogCaptureFixture,
+    pheno: object,
+    type_name: str,
+) -> None:
+    with pytest.raises(SystemExit) as exc, caplog.at_level(logging.ERROR):
+        main(
+            ["p", "fam1"],
+            gpf_instance=cast(GPFInstance, _AnyPhenoInstance("p", pheno)),
+        )
+
+    assert exc.value.code == 1
+    assert caplog.messages == [
+        f"unexpected phenotype data type {type_name} for p",
+    ]
+
+
+def test_pheno_main_reads_sys_argv_when_argv_is_none(
+    pheno_study: PhenotypeStudy,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "sys.argv",
+        ["families_withdrawal_phenotypes", "--no-backup", "test_pheno",
+         "fam1"],
+    )
+
+    main(gpf_instance=_RealPhenoInstance(pheno_study))  # type: ignore[arg-type]
+
+    assert _count(
+        pheno_study.db.dbfile,
+        "SELECT COUNT(*) FROM person WHERE family_id = 'fam1'",
+    ) == 0
+
+
+@pytest.mark.parametrize(
+    ("extra_args", "expected_build_arg"),
+    [
+        # Odd behavior pinned until #1517: main() passes None to build().
+        ([], None),
+        (["-i", "/x/gpf_instance.yaml"], "/x/gpf_instance.yaml"),
+        (["--instance", "/x/gpf_instance.yaml"], "/x/gpf_instance.yaml"),
+    ],
+)
+def test_pheno_main_builds_instance_when_none_given(
+    monkeypatch: pytest.MonkeyPatch,
+    extra_args: list[str],
+    expected_build_arg: str | None,
+) -> None:
+    build_args: list[object] = []
+
+    def fake_build(config_filename: object = None) -> _FakeInstance:
+        build_args.append(config_filename)
+        return _FakeInstance()
+
+    monkeypatch.setattr(
+        families_withdrawal_phenotypes.GPFInstance, "build",
+        staticmethod(fake_build),
+    )
+
+    # The fake instance does not know study "p", so main() exits early.
+    with pytest.raises(SystemExit) as exc:
+        main([*extra_args, "p", "fam1"])
+
+    assert exc.value.code == 1
+    assert build_args == [expected_build_arg]
