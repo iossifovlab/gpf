@@ -170,7 +170,7 @@ def test_rare_coding_without_family_bins_splits_by_region_bin(
 
 @pytest.mark.parametrize(
     ("name", "expected"),
-    [("full", 8), ("strreg", 6), ("noreg", 0), ("none", 0)],
+    [("full", 8), ("strreg", 6), ("noreg", 1), ("none", 1)],
 )
 def test_rare_coding_without_family_bins_count(
     name: str, expected: int,
@@ -193,7 +193,7 @@ def test_rare_coding_with_family_bins_gives_the_input_object(
 
 @pytest.mark.parametrize(
     ("name", "expected"),
-    [("full", 8), ("strreg", 6), ("noreg", 0), ("none", 0)],
+    [("full", 8), ("strreg", 6), ("noreg", 1), ("none", 1)],
 )
 def test_rare_coding_check_runs_before_the_single_batch_checks(
     name: str, expected: int,
@@ -307,22 +307,6 @@ def test_rare_coding_heuristics_of_the_noreg_partition() -> None:
     heuristics = builder.calc_heuristics(**RARE_CODING_QUERY)
 
     assert heuristics == QueryHeuristics([], ["1"], ["0", "1", "2"], [])
-
-
-def test_summary_query_on_noreg_partition_builds_no_sql() -> None:
-    builder = make_builder("noreg")
-
-    queries = builder.build_summary_variants_query(**RARE_CODING_QUERY)
-
-    assert len(queries) == 0
-
-
-def test_family_query_on_noreg_partition_builds_no_sql() -> None:
-    builder = make_builder("noreg")
-
-    queries = builder.build_family_variants_query(**RARE_CODING_QUERY)
-
-    assert len(queries) == 0
 
 
 def test_summary_query_on_full_partition_builds_one_sql_per_bin(

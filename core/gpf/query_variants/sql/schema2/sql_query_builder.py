@@ -455,10 +455,10 @@ class QueryBuilderBase:
     def calc_batched_heuristics(
         self, heuristics: QueryHeuristics,
     ) -> list[QueryHeuristics]:
-        """Calculate heuristics baches for a query."""
+        """Calculate heuristics batches for a query."""
 
-        if heuristics.region_bins:
-            # single batch if we have region bins in heuristics
+        if heuristics.region_bins or self.partition_descriptor is None or \
+                not self.partition_descriptor.has_region_bins():
             return [heuristics]
 
         if self._is_rare_coding(heuristics):
@@ -469,10 +469,7 @@ class QueryBuilderBase:
         if self._is_single_batch(heuristics):
             return [heuristics]
 
-        if self.partition_descriptor and \
-                self.partition_descriptor.has_region_bins():
-            return self.split_heuristics(heuristics)
-        return [heuristics]
+        return self.split_heuristics(heuristics)
 
     @staticmethod
     def _is_rare_coding(heuristics: QueryHeuristics) -> bool:
