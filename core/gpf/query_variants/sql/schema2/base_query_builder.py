@@ -2,13 +2,14 @@ import logging
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable
 from typing import Any
+from urllib.parse import unquote
 
 from gain.genomic_resources.gene_models.gene_models import (
     GeneModels,
     create_regions_from_genes,
 )
 from gain.genomic_resources.reference_genome import ReferenceGenome
-from gain.utils.regions import Region
+from gain.utils.regions import Region, calc_bin_index
 from sqlglot import column
 
 from gpf.parquet.partition_descriptor import PartitionDescriptor
@@ -22,6 +23,7 @@ from gpf.variants.attributes import Inheritance, Role, Sex, Status, Zygosity
 from gpf.variants.core import Allele
 
 logger = logging.getLogger(__name__)
+_MAX_REGION_BIN_CANDIDATES = 4_096
 RealAttrFilterType = list[tuple[str, tuple[float | None, float | None]]]
 CategoricalAttrFilterType = list[tuple[str, list[str] | list[int] | None]]
 
@@ -192,7 +194,7 @@ class BaseQueryBuilder(ABC):
         pedigree_table: str, *,
         family_variant_schema: TableSchema | None,
         summary_allele_schema: TableSchema,
-        partition_config: dict[str, Any] | None,
+        partition_config: PartitionDescriptor | dict[str, Any] | None,
         pedigree_schema: TableSchema,
         families: FamiliesData,
         gene_models: GeneModels | None = None,
@@ -207,9 +209,13 @@ class BaseQueryBuilder(ABC):
         self.family_variant_table = family_variant_table
         self.summary_allele_table = summary_allele_table
         self.pedigree_table = pedigree_table
-        self.partition_config = partition_config or {}
-        self.partition_descriptor = PartitionDescriptor.parse_dict(
-            self.partition_config)
+        if isinstance(partition_config, PartitionDescriptor):
+            self.partition_descriptor = partition_config
+            self.partition_config = partition_config.to_dict()
+        else:
+            self.partition_config = partition_config or {}
+            self.partition_descriptor = PartitionDescriptor.parse_dict(
+                self.partition_config)
         if not family_variant_schema:
             family_variant_schema = {}
 
@@ -381,11 +387,17 @@ class BaseQueryBuilder(ABC):
         **kwargs: Any,  # ruff: ignore[unused-method-argument]
     ) -> str:
         # pylint: disable=too-many-arguments,unused-argument
+        requested_regions = regions
         where, regions = self._build_gene_where(
             genes=genes, effect_types=effect_types, regions=regions)
 
-        if regions is not None:
-            where.append(self._build_regions_where(regions))
+        # A gene intersection can drop an unmappable requested chromosome.
+        pruning_regions = (requested_regions or regions) if regions else None
+        exact_regions = regions
+        if not exact_regions and self.reference_genome is not None:
+            exact_regions = requested_regions
+        if exact_regions:
+            where.append(self._build_regions_where(exact_regions))
 
         family_where, person_ids = self._build_family_and_person_where(
             family_ids=family_ids, person_ids=person_ids)
@@ -417,7 +429,7 @@ class BaseQueryBuilder(ABC):
             ),
             self._build_family_bin_heuristic(family_ids, person_ids),
             self._build_coding_heuristic(effect_types),
-            self._build_region_bin_heuristic(regions),
+            self._build_region_bin_heuristic(pruning_regions),
         ])
 
         where = [w for w in where if w]
@@ -795,7 +807,7 @@ class BaseQueryBuilder(ABC):
         if bin_column in self.summary_columns:
             cols.append("sa." + bin_column)
         if str_bins:
-            bins_str = ",".join([f"'{rb}'" for rb in bins])
+            bins_str = ",".join(self._string_literal(rb) for rb in bins)
         else:
             bins_str = ",".join([f"{rb}" for rb in bins])
         parts = [f"{col} IN ({bins_str})" for col in cols]
@@ -887,21 +899,36 @@ class BaseQueryBuilder(ABC):
     def _build_region_bin_heuristic(
         self, regions: list[Region] | None,
     ) -> str:
-        if not regions or not self.partition_descriptor.has_region_bins():
+        if not regions or self.reference_genome is None or \
+                not self.partition_descriptor.has_region_bins():
             return ""
-        assert self.partition_descriptor.has_region_bins()
-        assert self.reference_genome is not None
-        chromsome_lengths = self.reference_genome.get_all_chrom_lengths()
+        chromosome_lengths = self.reference_genome.get_all_chrom_lengths()
         region_bins = set()
+        remaining_candidates = _MAX_REGION_BIN_CANDIDATES
         for region in regions:
+            chrom_length = chromosome_lengths.get(region.chrom, 0)
+            stop = region.stop
+            start = region.start or 1
+            if stop is None or not 1 <= start <= stop <= chrom_length:
+                return ""
+            # An allele can start anywhere before the stop and still overlap.
+            remaining_candidates -= (
+                calc_bin_index(self.partition_descriptor.region_length, stop)
+                + 1
+            )
+            if remaining_candidates < 0:
+                return ""
             region_bins.update(
                 self.partition_descriptor.region_to_region_bins(
-                    region, chromsome_lengths,
+                    Region(region.chrom, 1, stop), chromosome_lengths,
                 ))
 
+        str_bins = not self.partition_descriptor.integer_region_bins
+        # DuckDB decodes percent escapes in Hive partition values.
+        if str_bins and any(unquote(label) != label for label in region_bins):
+            return ""
         return self._build_partition_bin_heuristic_where(
-            "region_bin", region_bins,
-            str_bins=not self.partition_descriptor.integer_region_bins)
+            "region_bin", sorted(region_bins), str_bins=str_bins)
 
     def _build_family_bin_heuristic(
         self, family_ids: Iterable[str] | None,

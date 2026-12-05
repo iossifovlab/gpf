@@ -2,7 +2,9 @@ import logging
 from typing import Any
 
 from gain.genomic_resources.gene_models import GeneModels
+from gain.genomic_resources.reference_genome import ReferenceGenome
 
+from gpf.parquet.partition_descriptor import PartitionDescriptor
 from gpf.pedigrees.families_data import FamiliesData
 from gpf.query_variants.sql.schema2.base_query_builder import (
     BaseQueryBuilder,
@@ -25,11 +27,12 @@ class FamilyQueryBuilder(BaseQueryBuilder):
         pedigree_table: str, *,
         family_variant_schema: TableSchema,
         summary_allele_schema: TableSchema,
-        table_properties: dict | None,
+        table_properties: PartitionDescriptor | dict | None,
         pedigree_schema: TableSchema,
         families: FamiliesData,
         gene_models: GeneModels | None = None,
         do_join_allele_in_members: bool = False,
+        reference_genome: ReferenceGenome | None = None,
     ):
         # pylint: disable=too-many-arguments
         self.family_variant_table = family_variant_table
@@ -47,6 +50,7 @@ class FamilyQueryBuilder(BaseQueryBuilder):
             pedigree_schema=pedigree_schema,
             families=families,
             gene_models=gene_models,
+            reference_genome=reference_genome,
         )
         self.do_join_allele_in_members = do_join_allele_in_members
 

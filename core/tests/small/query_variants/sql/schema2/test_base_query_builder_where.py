@@ -2,12 +2,14 @@
 # pytest passes fixtures as arguments of the same name (W0621). The test
 # names describe each test, so the tests carry no docstrings (C0114, C0116).
 # pylint: disable=W0621,C0114,C0116,W0212
+import re
 from collections.abc import Callable
 from typing import Any
 
 import pytest
 from gain.utils.regions import Region
 
+from gpf.parquet.partition_descriptor import PartitionDescriptor
 from gpf.pedigrees.families_data import FamiliesData
 from gpf.pedigrees.family import Person
 from gpf.query_variants.sql.schema2.base_query_builder import (
@@ -53,6 +55,7 @@ def _family_builder(
     family_bin_size: int = 0,
     extra_variant_columns: tuple[str, ...] = (),
     extra_properties: dict[str, Any] | None = None,
+    descriptor: PartitionDescriptor | None = None,
 ) -> FamilyQueryBuilder:
     variant_schema = dict(FAMILY_VARIANT_SCHEMA)
     if family_bin_in_variants:
@@ -70,7 +73,7 @@ def _family_builder(
         pedigree_table="pedigree",
         family_variant_schema=variant_schema,
         summary_allele_schema=SUMMARY_ALLELE_SCHEMA,
-        table_properties={
+        table_properties=descriptor if descriptor is not None else {
             **NO_PARTITIONING_PROPERTIES,
             "family_bin_size": family_bin_size,
             **(extra_properties or {}),
@@ -194,13 +197,13 @@ def test_partition_bin_where_quotes_str_bins(
     assert result == "sa.chromosome IN ('chr1','chr2')"
 
 
-def test_partition_bin_where_does_not_escape_a_quote_in_str_bins(
+def test_partition_bin_where_escapes_a_quote_in_str_bins(
     family_builder: FamilyQueryBuilder,
 ) -> None:
     result = family_builder._build_partition_bin_heuristic_where(
         "chromosome", ["a'b"], str_bins=True)
 
-    assert result == "sa.chromosome IN ('a'b')"
+    assert result == r"sa.chromosome IN ('a\'b')"
 
 
 # _build_family_bin_heuristic
@@ -387,21 +390,13 @@ def test_where_string_uses_gene_heuristic_result_instead_of_regions(
     family_builder: FamilyQueryBuilder,
 ) -> None:
     _patch_gene_heuristic(monkeypatch, family_builder, [GENE_REGION])
-    region_bin_calls: list[list[Region] | None] = []
+    requested_regions = [Region("2", 1, 2)]
 
-    def fake_region_bin(regions: list[Region] | None) -> str:
-        region_bin_calls.append(regions)
-        return ""
+    sql = family_builder.build_query(
+        genes=["G1"], regions=requested_regions, return_reference=True)
 
-    monkeypatch.setattr(
-        family_builder, "_build_region_bin_heuristic", fake_region_bin)
-
-    result = family_builder._build_where_string(
-        genes=["G1"], regions=[Region("2", 1, 2)], return_reference=True)
-
-    assert GENE_REGION_WHERE in result
-    assert "'2'" not in result
-    assert region_bin_calls == [[GENE_REGION]]
+    assert GENE_REGION_WHERE in sql
+    assert "sa.`chromosome` = '2'" not in sql
 
 
 def test_where_string_with_effect_types_only(
@@ -604,6 +599,27 @@ def test_where_string_appends_heuristics_last_and_in_order(
         "BITAND(variant_type, 1) <> 0",
         "RR", "FREQ", "FAM", "CODING", "REGION",
     )
+
+
+def test_descriptor_preserves_other_bin_filters(families: FamiliesData) -> None:
+    builder = _family_builder(
+        families, family_bin_in_variants=True, family_bin_in_pedigree=True,
+        extra_variant_columns=("frequency_bin", "coding_bin"),
+        descriptor=PartitionDescriptor(
+            family_bin_size=10, rare_boundary=5.0,
+            coding_effect_types=["missense"],
+        ),
+    )
+
+    sql = builder.build_query(
+        family_ids=["f1"], effect_types=["missense"],
+        frequency_filter=[("af_allele_freq", (3.0, 4.0))])
+
+    frequency_clause = re.search(r"fa\.frequency_bin IN \([^)]*\)", sql)
+    assert frequency_clause is not None, sql
+    assert _bins_of(frequency_clause[0], "fa.frequency_bin") == {"0", "1", "2"}
+    assert "fa.family_bin IN (3)" in sql
+    assert "fa.coding_bin IN (1)" in sql
 
 
 def test_where_string_keeps_the_order_of_the_middle_fragments(
