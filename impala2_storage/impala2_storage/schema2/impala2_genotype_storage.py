@@ -34,6 +34,9 @@ class HdfsStudyLayout:
 class Impala2GenotypeStorage(GenotypeStorage):
     """A genotype storing implementing the new schema2."""
 
+    MAX_FAMILY_QUERY_LIMIT = (2**63 - 1) // 10
+    MAX_UNIQUE_SUMMARY_LIMIT = MAX_FAMILY_QUERY_LIMIT
+
     def __init__(self, storage_config: dict[str, Any]) -> None:
         super().__init__(storage_config)
         self._hdfs_helpers: HdfsHelpers | None = None
@@ -70,7 +73,7 @@ class Impala2GenotypeStorage(GenotypeStorage):
             summary_table,
             pedigree_table,
             meta_table,
-            gene_models,
+            gene_models=gene_models,
         )
 
     def hdfs_upload_dataset(

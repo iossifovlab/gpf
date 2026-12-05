@@ -107,6 +107,7 @@ class ImpalaQueryRunner(QueryRunner):
                         row = cursor.fetchone()
                         if row is None:
                             break
+                        self._raw_rows_read += 1
                         val = self.deserializer(row)
 
                         if val is None:

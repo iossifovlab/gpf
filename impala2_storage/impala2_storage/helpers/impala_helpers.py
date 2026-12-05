@@ -4,10 +4,10 @@ import os
 import re
 import time
 from contextlib import closing
-from typing import Any
+from typing import Any, cast
 
 from impala import dbapi
-from impala.hiveserver2 import HiveServer2Connection
+from impala.hiveserver2 import HiveServer2Connection, HiveServer2Cursor
 from sqlalchemy import exc, pool
 
 from gpf.parquet.partition_descriptor import PartitionDescriptor
@@ -284,7 +284,8 @@ class ImpalaHelpers:
             query = f"SELECT DISTINCT(region_bin) FROM {db}.{table}"  # ruff: ignore[hardcoded-sql-expression]
             logger.info("running %s", query)
             cursor.execute(query)
-            region_bins.extend(row[0] for row in cursor)
+            rows = cast(HiveServer2Cursor, cursor)
+            region_bins.extend(row[0] for row in rows)
         region_bins.sort()
         logger.info("collected region bins: %s", region_bins)
         return region_bins
@@ -299,7 +300,7 @@ class ImpalaHelpers:
             cursor.execute(statement)
 
             create_statement = None
-            for row in cursor:
+            for row in cast(HiveServer2Cursor, cursor):
                 create_statement = row[0]
                 break
             return create_statement
@@ -381,7 +382,7 @@ class ImpalaHelpers:
                 closing(conn.cursor()) as cursor:
             query = "SHOW DATABASES"
             cursor.execute(query)
-            for row in cursor:
+            for row in cast(HiveServer2Cursor, cursor):
                 if row[0] == dbname:
                     return True
         return False
@@ -392,7 +393,7 @@ class ImpalaHelpers:
                 closing(conn.cursor()) as cursor:
             query = f"SHOW TABLES IN {dbname}"
             cursor.execute(query)
-            for row in cursor:
+            for row in cast(HiveServer2Cursor, cursor):
                 if row[0] == tablename.lower():
                     return True
         return False

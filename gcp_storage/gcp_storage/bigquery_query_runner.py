@@ -38,6 +38,7 @@ class BigQueryQueryRunner(QueryRunner):
                 return
 
             for record in self.client.query(self.query):
+                self._raw_rows_read += 1
                 val = self.deserializer(record)
                 if val is None:
                     continue
