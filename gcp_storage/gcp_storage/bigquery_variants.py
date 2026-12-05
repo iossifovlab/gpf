@@ -61,6 +61,7 @@ class BigQueryVariants(SqlSchema2Variants):
         family_variant_table: str | None,
         pedigree_table: str,
         meta_table: str,
+        *,
         gene_models: GeneModels | None = None,
     ) -> None:
         self.client = bigquery.Client(project=gcp_project_id)
@@ -138,13 +139,10 @@ class BigQueryVariants(SqlSchema2Variants):
         }
 
         ped_df = ped_df.rename(columns=columns)
-        ped_df.role = ped_df.role.apply(Role.from_value)
-        ped_df.sex = ped_df.sex.apply(Sex.from_value)
-        ped_df.status = ped_df.status.apply(Status.from_value)
-        return cast(
-            pd.DataFrame,
-            ped_df.sort_values(by=["family_id", "member_index"]),
-        )
+        ped_df["role"] = ped_df["role"].map(Role.from_value)
+        ped_df["sex"] = ped_df["sex"].map(Sex.from_value)
+        ped_df["status"] = ped_df["status"].map(Status.from_value)
+        return ped_df.sort_values(by=["family_id", "member_index"])
 
     def _get_connection_factory(self) -> Any:
         # pylint: disable=protected-access
@@ -157,7 +155,7 @@ class BigQueryVariants(SqlSchema2Variants):
 
     def _deserialize_family_variant(
         self, record: Any,
-    ) -> FamilyVariant:
+    ) -> FamilyVariant | None:
         return self.deserialize_family_variant(
             record.summary_variant_data,
             record.family_variant_data,

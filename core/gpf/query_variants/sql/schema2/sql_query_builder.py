@@ -1320,7 +1320,9 @@ class SqlQueryBuilder(QueryBuilderBase):
             query = self.summary_variants(
                 summary=self.apply_summary_heuristics(squery, heuristics),
             )
-            if limit is not None:
+            # A later batch can fill the output limit even if the SQL cap
+            # hides distinct summaries in an earlier batch.
+            if limit is not None and len(batched_heuristics) == 1:
                 query = query.limit(limit)
             query = self.replace_tables(query)
             result.append(query.sql())

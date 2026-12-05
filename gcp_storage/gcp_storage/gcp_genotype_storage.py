@@ -20,6 +20,9 @@ logger = logging.getLogger(__name__)
 class GcpGenotypeStorage(GenotypeStorage):
     """Defines Google Cloud Platform (GCP) genotype storage."""
 
+    MAX_FAMILY_QUERY_LIMIT = (2**63 - 1) // 10
+    MAX_UNIQUE_SUMMARY_LIMIT = MAX_FAMILY_QUERY_LIMIT
+
     VALIDATION_SCHEMA: ClassVar[dict[str, Any]] = {
         "storage_type": {"type": "string", "allowed": ["gcp"]},
         "id": {

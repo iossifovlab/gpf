@@ -65,6 +65,9 @@ PARQUET_SCAN = re.compile(r"parquet_scan\('(?P<parquet_path>.+)'\)")
 class DuckDbLegacyStorage(GenotypeStorage, DuckDbConnectionFactory):
     """Defines DuckDb genotype storage."""
 
+    # The schema2 runner requests 10x the cap as a signed 64-bit SQL LIMIT.
+    MAX_UNIQUE_SUMMARY_LIMIT = (2**63 - 1) // 10
+
     VALIDATION_SCHEMA: ClassVar[dict[str, Any]] = {
         "storage_type": {
             "type": "string",

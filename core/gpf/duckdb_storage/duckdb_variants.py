@@ -49,16 +49,12 @@ class DuckDbRunner(QueryRunner):
                 return
 
             with self.connection.cursor() as cursor:
-                for record in cursor.execute(self.query).fetchall():
+                cursor.execute(self.query)
+                while not self.is_closed() and (record := cursor.fetchone()):
+                    self._raw_rows_read += 1
                     val = self.deserializer(record)
-                    if val is None:
-                        continue
-                    self.put_value_in_result_queue(val)
-                    if self.is_closed():
-                        logger.debug(
-                            "query runner (%s) closed while iterating",
-                            self.query)
-                        break
+                    if val is not None:
+                        self.put_value_in_result_queue(val)
 
         except Exception as ex:  # pylint: disable=broad-except
             logger.exception(
