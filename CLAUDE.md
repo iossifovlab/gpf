@@ -230,7 +230,6 @@ A command for one workspace member includes its own
 
 ```bash
 cd core && uv run --no-sync pytest -v tests/small/
-cd core && uv run --no-sync pytest -v -n 5 tests/integration/
 cd web_api && uv run --no-sync pytest -v -n 5 gpf_web/
 cd core && uv run --no-sync mypy gpf
 cd web_api && uv run --no-sync mypy --config-file mypy.ini \
@@ -249,6 +248,17 @@ The `-p` list is the `mypyTarget` of the `web_api` stage
 `core/tests/small/test_mypy_guides_match_jenkinsfile.py`
 fails when a mypy command in `CLAUDE.md` or `README.md`
 differs from its `mypyTarget`.
+
+For the full core integration suite, panel gates use five
+pytest workers within the 540-second limit. Run this command
+from the prepared worktree root:
+
+```bash
+cd core && uv run --no-sync pytest -v -n 5 tests/integration/
+```
+
+Set `TMPDIR` and `XDG_CACHE_HOME` to run-specific directories
+under the worktree's ignored `.tmp/` directory.
 
 ## Commands
 
