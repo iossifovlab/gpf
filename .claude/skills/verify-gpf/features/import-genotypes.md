@@ -51,6 +51,13 @@ instance, or from Python with `GPFInstance.build(<config>)`.
   states. A copy of the dump with one alternative allele changed fails it
   (exit 1).
 
+The dump calls `study.query_variants()` without a limit so it can check
+the entire import. The genotype storage registry treats an effective
+limit of `None`, zero, or a negative number as unlimited. For a positive
+limit, the registry counts family variants after it skips empty results
+and, if `unique_family_variants` is enabled, removes duplicate family
+variant IDs. The read-back checks the default unlimited query.
+
 ## Gotchas
 
 - **Use `core/tests/small/tools/fixtures/`, not `web_e2e/gpf_e2e_instance/`.**

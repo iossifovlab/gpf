@@ -31,12 +31,21 @@ class QueryRunner(abc.ABC):
         self._result_queue: queue.Queue | None = None
         self._future: Future | None = None
         self.study_id: str | None = None
+        self.raw_row_limit: int | None = None
+        self._raw_rows_read = 0
 
         deserializer = kwargs.get("deserializer")
         if deserializer is not None:
             self.deserializer = deserializer
         else:
             self.deserializer = lambda v: v
+
+    def reached_raw_row_limit(self) -> bool:
+        """Report whether the backend row cap may have cut off results."""
+        return (
+            self.raw_row_limit is not None
+            and self._raw_rows_read >= self.raw_row_limit
+        )
 
     def set_study_id(self, study_id: str) -> None:
         self.study_id = study_id

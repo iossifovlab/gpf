@@ -183,10 +183,6 @@ summary_query_kwargs_expected = [
         {"study_filters": {"t4c8_dataset", "t4c8_study_1"}},
     ),
     (
-        {"limit": 10000},
-        {"limit": 10000},
-    ),
-    (
         {"return_unknown": True},
         {"return_unknown": True},
     ),
@@ -213,7 +209,19 @@ summary_query_kwargs_expected = [
 ]
 
 
-@pytest.mark.parametrize("data,expected", summary_query_kwargs_expected)
+# A study group leaves its runners uncapped so the registry can merge counts
+# before applying the output limit. A single DuckDB study can cap its runner.
+group_summary_query_kwargs_expected = [
+    *summary_query_kwargs_expected,
+    pytest.param({"limit": 10000}, {"limit": None}, id="registry-limit"),
+]
+single_study_summary_query_kwargs_expected = [
+    *summary_query_kwargs_expected,
+    pytest.param({"limit": 10000}, {"limit": 10000}, id="runner-limit"),
+]
+
+
+@pytest.mark.parametrize("data,expected", group_summary_query_kwargs_expected)
 def test_query_gene_view_summary_variants_dataset(
     admin_client: Client,
     t4c8_wgpf_instance: WGPFInstance,  # ruff: ignore[unused-function-argument]
@@ -241,7 +249,9 @@ def test_query_gene_view_summary_variants_dataset(
             assert called_kwargs[key] == value
 
 
-@pytest.mark.parametrize("data,expected", summary_query_kwargs_expected)
+@pytest.mark.parametrize(
+    "data,expected", single_study_summary_query_kwargs_expected,
+)
 def test_query_gene_view_summary_variants_download_dataset(
     admin_client: Client,
     t4c8_wgpf_instance: WGPFInstance,  # ruff: ignore[unused-function-argument]
@@ -277,7 +287,9 @@ def test_query_gene_view_summary_variants_download_dataset(
             assert called_kwargs[key] == value
 
 
-@pytest.mark.parametrize("data,expected", summary_query_kwargs_expected)
+@pytest.mark.parametrize(
+    "data,expected", single_study_summary_query_kwargs_expected,
+)
 def test_query_gene_view_summary_variants_study(
     admin_client: Client,
     t4c8_wgpf_instance: WGPFInstance,  # ruff: ignore[unused-function-argument]
@@ -305,7 +317,7 @@ def test_query_gene_view_summary_variants_study(
             assert called_kwargs[key] == value
 
 
-@pytest.mark.parametrize("data,expected", summary_query_kwargs_expected)
+@pytest.mark.parametrize("data,expected", group_summary_query_kwargs_expected)
 def test_query_gene_view_summary_variants_download_study(
     admin_client: Client,
     t4c8_wgpf_instance: WGPFInstance,  # ruff: ignore[unused-function-argument]

@@ -38,6 +38,9 @@ logger = logging.getLogger(__name__)
 class AbstractDuckDbStorage(GenotypeStorage, DuckDbConnectionFactory):
     """Defines abstract DuckDb genotype storage."""
 
+    # DuckDB accepts a signed 64-bit SQL LIMIT. The runner requests 10x the cap.
+    MAX_UNIQUE_SUMMARY_LIMIT = (2**63 - 1) // 10
+
     def __init__(
         self,
         dd_config: DuckDbConf | DuckDbS3Conf |

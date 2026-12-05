@@ -45,6 +45,11 @@ def adapt_study_variants(
 class GenotypeStorage(abc.ABC):
     """Base class for genotype storages."""
 
+    # Largest safe backend limit for a stream with unique summary IDs.
+    MAX_UNIQUE_SUMMARY_LIMIT = 0
+    # Largest family limit to push down when the registry can retry.
+    MAX_FAMILY_QUERY_LIMIT = 0
+
     def __init__(
         self, storage_config: dict[str, Any],
     ):

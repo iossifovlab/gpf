@@ -69,17 +69,17 @@ class DuckDb2Runner(QueryRunner):
                 with self.connection.cursor() as cursor:
                     logger.debug("running SQL query: %s", single_query)
                     cursor.execute(single_query)
-                    while record := cursor.fetchone():
+                    while (
+                        self._counter < self.limit
+                        and not self.is_closed()
+                        and (record := cursor.fetchone())
+                    ):
+                        self._raw_rows_read += 1
                         val = self.deserializer(record)
                         if val is None:
                             continue
                         self.put_value_in_result_queue(val)
                         self._counter += 1
-                        if self.is_closed():
-                            logger.debug(
-                                "query runner (%s) closed while iterating",
-                                self.study_id)
-                            break
                     if self.is_closed() or self._counter >= self.limit:
                         logger.debug(
                             "runner (%s) reached limit: %s",
@@ -305,7 +305,11 @@ class DuckDb2Variants(QueryVariantsBase):
         runner = DuckDb2Runner(
             connection_factory=self.connection_factory.connect(),
             query=query,
-            deserializer=self._deserialize_summary_variant)
+            deserializer=self._deserialize_summary_variant,
+            limit=limit if query_limit is not None else None)
+        # The builder omits the SQL cap for queries with multiple batches.
+        if len(query) == 1:
+            runner.raw_row_limit = query_limit
         filter_func = RawFamilyVariants.summary_variant_filter_function(
             regions=regions,
             genes=genes,

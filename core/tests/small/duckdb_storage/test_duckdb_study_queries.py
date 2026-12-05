@@ -38,6 +38,8 @@ REGION_BIN_PREDICATE = re.compile(
 
 @pytest.mark.parametrize("query,ecount", [
     ({}, 2),
+    ({"limit": 0}, 2),
+    ({"limit": -1}, 2),
     ({"genes": ["g1"]}, 2),
     ({"genes": ["g2"]}, 0),
     ({"effect_types": ["missense"]}, 1),
@@ -59,6 +61,8 @@ def test_family_queries(
 
 @pytest.mark.parametrize("query,ecount", [
     ({}, 2),
+    ({"limit": 0}, 2),
+    ({"limit": -1}, 2),
     ({"genes": ["g1"]}, 2),
     ({"genes": ["g2"]}, 0),
     ({"effect_types": ["missense"]}, 1),
