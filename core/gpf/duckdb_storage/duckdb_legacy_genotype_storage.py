@@ -539,7 +539,7 @@ class DuckDbLegacyStorage(GenotypeStorage, DuckDbConnectionFactory):
 
     def _build_backend_internal(
             self, study_config: dict,
-            genome: ReferenceGenome,  # ruff: ignore[unused-method-argument]
+            genome: ReferenceGenome,
             gene_models: GeneModels) -> DuckDbVariants | DuckDb2Variants:
         if self.connection_factory is None:
             self.start()
@@ -576,7 +576,8 @@ class DuckDbLegacyStorage(GenotypeStorage, DuckDbConnectionFactory):
                 summary_allele_table=tables_layout.summary,
                 pedigree_table=tables_layout.pedigree,
                 meta_table=tables_layout.meta,
-                gene_models=gene_models)
+                gene_models=gene_models,
+                reference_genome=genome)
 
         raise ValueError(
             f"Unsuported DuckDb storage type: {self.storage_type}")

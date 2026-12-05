@@ -3,8 +3,10 @@ from collections.abc import Iterable
 from typing import Any
 
 from gain.genomic_resources.gene_models.gene_models import GeneModels
+from gain.genomic_resources.reference_genome import ReferenceGenome
 from gain.utils.regions import Region
 
+from gpf.parquet.partition_descriptor import PartitionDescriptor
 from gpf.pedigrees.families_data import FamiliesData
 from gpf.query_variants.sql.schema2.base_query_builder import (
     BaseQueryBuilder,
@@ -26,10 +28,11 @@ class SummaryQueryBuilder(BaseQueryBuilder):
         summary_allele_table: str,
         pedigree_table: str, *,
         summary_allele_schema: TableSchema,
-        partition_config: dict | None,
+        partition_config: PartitionDescriptor | dict | None,
         pedigree_schema: TableSchema,
         families: FamiliesData,
         gene_models: GeneModels | None = None,
+        reference_genome: ReferenceGenome | None = None,
     ):
         # pylint: disable=too-many-arguments
         super().__init__(
@@ -44,6 +47,7 @@ class SummaryQueryBuilder(BaseQueryBuilder):
             pedigree_schema=pedigree_schema,
             families=families,
             gene_models=gene_models,
+            reference_genome=reference_genome,
         )
 
     def _query_columns(self) -> list[str]:

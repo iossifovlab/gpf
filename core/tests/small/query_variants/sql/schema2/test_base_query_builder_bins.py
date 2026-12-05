@@ -7,12 +7,14 @@ import re
 import textwrap
 from typing import Any
 
+import duckdb
 import pandas as pd
 import pytest
 from gain.genomic_resources.reference_genome import ReferenceGenome
-from gain.genomic_resources.testing import setup_genome
+from gain.genomic_resources.testing import setup_gene_models, setup_genome
 from gain.utils.regions import Region
 
+from gpf.duckdb_storage.duckdb_variants import DuckDbQueryDialect
 from gpf.parquet.partition_descriptor import PartitionDescriptor
 from gpf.pedigrees.families_data import FamiliesData
 from gpf.query_variants.sql.schema2.base_query_builder import (
@@ -441,7 +443,7 @@ def region_genome(
 
 def _summary_region_builder(
     families: FamiliesData,
-    partition_config: dict[str, Any],
+    partition_config: PartitionDescriptor | dict[str, Any],
     genome: ReferenceGenome | None,
     *,
     region_bin_column: bool = True,
@@ -449,7 +451,7 @@ def _summary_region_builder(
     schema = dict(SUMMARY_ALLELE_SCHEMA)
     if region_bin_column:
         schema["region_bin"] = "string"
-    result = SummaryQueryBuilder(
+    return SummaryQueryBuilder(
         dialect=Dialect(),
         db="db",
         summary_allele_table="summary_alleles",
@@ -459,9 +461,8 @@ def _summary_region_builder(
         pedigree_schema=PEDIGREE_SCHEMA,
         families=families,
         gene_models=None,
+        reference_genome=genome,
     )
-    result.reference_genome = genome
-    return result
 
 
 @pytest.fixture
@@ -502,6 +503,95 @@ def test_region_bins_region_over_three_bins(
     }
 
 
+def test_percent_escape_in_hive_bin_keeps_matching_allele(
+    families: FamiliesData, tmp_path: pathlib.Path,
+) -> None:
+    chrom = "ctg%41"
+    genome = setup_genome(tmp_path / "genome.fa", f">{chrom}\nACGT\n")
+    descriptor = PartitionDescriptor(chromosomes=[chrom], region_length=100)
+    partition = tmp_path / f"region_bin={chrom}_0"
+    partition.mkdir()
+    parquet_path = str(partition / "alleles.parquet")
+    builder = SummaryQueryBuilder(
+        dialect=DuckDbQueryDialect(),
+        db=None,
+        summary_allele_table="summary_alleles",
+        pedigree_table="pedigree",
+        summary_allele_schema={**SUMMARY_ALLELE_SCHEMA, "region_bin": "string"},
+        partition_config=descriptor,
+        pedigree_schema=PEDIGREE_SCHEMA,
+        families=families,
+        reference_genome=genome,
+    )
+    with duckdb.connect() as connection:
+        connection.sql("""
+            SELECT 'ctg%41' AS chromosome, 1 AS position, 1 AS end_position,
+                   0 AS bucket_index, 0 AS summary_index, 1 AS allele_index,
+                   'matching allele' AS summary_variant_data
+        """).write_parquet(parquet_path)
+        connection.read_parquet(
+            parquet_path, hive_partitioning=True,
+        ).create_view("summary_alleles")
+
+        sql = builder.build_query(regions=[Region(chrom, 1, 1)])
+        rows = connection.execute(sql).fetchall()
+
+    assert rows == [(0, 0, "matching allele")]
+
+
+def test_gene_filter_with_disjoint_region_and_no_genome_keeps_matching_allele(
+    families: FamiliesData, tmp_path: pathlib.Path,
+) -> None:
+    gene_models = setup_gene_models(
+        tmp_path / "genes.txt",
+        "G1 tx1 chr1 + 0 10 0 10 1 0, 10,",
+        fileformat="refflat",
+    )
+    builder = SummaryQueryBuilder(
+        dialect=DuckDbQueryDialect(),
+        db=None,
+        summary_allele_table="summary_alleles",
+        pedigree_table="pedigree",
+        summary_allele_schema=SUMMARY_ALLELE_SCHEMA,
+        partition_config=PartitionDescriptor(),
+        pedigree_schema=PEDIGREE_SCHEMA,
+        families=families,
+        gene_models=gene_models,
+    )
+    with duckdb.connect() as connection:
+        connection.sql("""
+            CREATE TABLE summary_alleles AS
+            SELECT 'chr1' AS chromosome, 1 AS position, 1 AS end_position,
+                   0 AS bucket_index, 0 AS summary_index, 1 AS allele_index,
+                   'matching allele' AS summary_variant_data,
+                   [{'effect_gene_symbols': 'G1'}] AS effect_gene
+        """)
+
+        sql = builder.build_query(
+            genes=["G1"], regions=[Region("chr2", 1, 10)])
+        rows = connection.execute(sql).fetchall()
+
+    assert rows == [(0, 0, "matching allele")]
+
+
+def test_large_region_bin_prefix_keeps_only_exact_region_filter(
+    families: FamiliesData, tmp_path: pathlib.Path,
+) -> None:
+    last_base = 5_000
+    genome = setup_genome(
+        tmp_path / "genome.fa", f">chr1\n{'A' * last_base}\n")
+    builder = _summary_region_builder(
+        families,
+        PartitionDescriptor(chromosomes=["chr1"], region_length=1),
+        genome,
+    )
+
+    sql = builder.build_query(regions=[Region("chr1", last_base, last_base)])
+
+    assert "region_bin IN (" not in sql
+    assert "sa.`position` >= 5000" in sql
+
+
 @pytest.mark.parametrize("regions", [None, []])
 def test_region_bins_no_regions_is_empty(
     region_builder: SummaryQueryBuilder,
@@ -510,28 +600,29 @@ def test_region_bins_no_regions_is_empty(
     assert region_builder._build_region_bin_heuristic(regions) == ""
 
 
-def test_region_bins_config_without_region_bins_is_empty(
+def test_descriptor_without_region_bins_is_empty(
     families: FamiliesData,
     region_genome: ReferenceGenome,
 ) -> None:
     builder = _summary_region_builder(
-        families, NO_PARTITIONING_PROPERTIES, region_genome)
+        families, PartitionDescriptor(), region_genome)
 
-    assert builder._build_region_bin_heuristic(
-        [Region("chr1", 1, 10)]) == ""
+    sql = builder.build_query(regions=[Region("chr1", 1, 10)])
+
+    assert "region_bin IN (" not in sql
+    assert "sa.`position` >= 1 AND sa.`position` <= 10" in sql
 
 
-def test_region_bins_flat_dict_of_partition_descriptor_is_empty(
+def test_region_bins_from_partition_descriptor(
     families: FamiliesData,
     region_genome: ReferenceGenome,
 ) -> None:
-    # SqlSchema2Variants passes this flat dict. parse_dict reads region
-    # bins only from the nested form, so the heuristic adds nothing.
-    flat_config = PartitionDescriptor.parse_dict(REGION_BIN_CONFIG).to_dict()
-    builder = _summary_region_builder(families, flat_config, region_genome)
+    descriptor = PartitionDescriptor.parse_dict(REGION_BIN_CONFIG)
+    builder = _summary_region_builder(families, descriptor, region_genome)
 
-    assert builder._build_region_bin_heuristic(
-        [Region("chr1", 50, 250)]) == ""
+    sql = builder.build_query(regions=[Region("chr1", 150, 150)])
+
+    assert "sa.region_bin IN ('chr1_0','chr1_1')" in sql
 
 
 def test_region_bins_integer_bins_are_not_quoted(
@@ -561,14 +652,12 @@ def test_region_bins_other_chromosome_integer_bin(
     assert clause == "sa.region_bin IN (10000000)"
 
 
-def test_region_bins_region_without_start_and_stop_is_whole_chromosome(
+def test_region_bins_whole_chromosome_skips_pruning(
     region_builder: SummaryQueryBuilder,
 ) -> None:
     clause = region_builder._build_region_bin_heuristic([Region("chr2")])
 
-    assert _in_lists(clause) == {
-        "sa.region_bin": [f"'chr2_{index}'" for index in range(5)],
-    }
+    assert clause == ""
 
 
 def test_region_bins_regions_that_share_a_bin_list_it_once(
@@ -580,22 +669,22 @@ def test_region_bins_regions_that_share_a_bin_list_it_once(
     assert _in_lists(clause) == {"sa.region_bin": ["'chr1_0'", "'chr1_1'"]}
 
 
-def test_region_bins_one_position_region_is_one_bin(
+def test_region_bins_one_position_keeps_earlier_bins(
     region_builder: SummaryQueryBuilder,
 ) -> None:
     clause = region_builder._build_region_bin_heuristic(
         [Region("chr1", 150, 150)])
 
-    assert clause == "sa.region_bin IN ('chr1_1')"
+    assert _in_lists(clause) == {"sa.region_bin": ["'chr1_0'", "'chr1_1'"]}
 
 
-def test_region_bins_stop_past_chromosome_end_is_clipped(
+def test_region_bins_stop_past_chromosome_end_skips_pruning(
     region_builder: SummaryQueryBuilder,
 ) -> None:
     clause = region_builder._build_region_bin_heuristic(
         [Region("chr2", 450, 9999)])
 
-    assert clause == "sa.region_bin IN ('chr2_4')"
+    assert clause == ""
 
 
 def test_region_bins_builder_without_region_bin_column_is_empty(
@@ -624,12 +713,12 @@ def test_region_bins_family_builder_filters_both_tables(
             **FAMILY_VARIANT_SCHEMA, "region_bin": "string"},
         summary_allele_schema={
             **SUMMARY_ALLELE_SCHEMA, "region_bin": "string"},
-        table_properties=REGION_BIN_CONFIG,
+        table_properties=PartitionDescriptor.parse_dict(REGION_BIN_CONFIG),
         pedigree_schema=PEDIGREE_SCHEMA,
         families=families,
         gene_models=None,
+        reference_genome=region_genome,
     )
-    builder.reference_genome = region_genome
 
     clause = builder._build_region_bin_heuristic([Region("chr1", 1, 10)])
 
@@ -637,19 +726,21 @@ def test_region_bins_family_builder_filters_both_tables(
         "fa.region_bin IN ('chr1_0') AND sa.region_bin IN ('chr1_0')"
 
 
-def test_region_bins_chromosome_missing_from_genome_raises_key_error(
+def test_region_bins_chromosome_missing_from_genome_skips_pruning(
     region_builder: SummaryQueryBuilder,
 ) -> None:
-    # Pinned odd behavior: #1513 tracks the fix.
-    with pytest.raises(KeyError, match="chr7"):
-        region_builder._build_region_bin_heuristic([Region("chr7", 1, 10)])
+    sql = region_builder.build_query(regions=[Region("chr7", 1, 10)])
+
+    assert "region_bin IN (" not in sql
+    assert "sa.`chromosome` = 'chr7'" in sql
 
 
-def test_region_bins_without_reference_genome_raises_assertion_error(
+def test_region_bins_without_reference_genome_skips_pruning(
     families: FamiliesData,
 ) -> None:
-    # Pinned odd behavior: #1513 tracks the fix.
     builder = _summary_region_builder(families, REGION_BIN_CONFIG, None)
 
-    with pytest.raises(AssertionError):
-        builder._build_region_bin_heuristic([Region("chr1", 1, 10)])
+    sql = builder.build_query(regions=[Region("chr1", 1, 10)])
+
+    assert "region_bin IN (" not in sql
+    assert "sa.`position` >= 1 AND sa.`position` <= 10" in sql
