@@ -115,6 +115,39 @@ def test_unknown_real_attribute_makes_conjunction_false(
     assert rows == []
 
 
+@pytest.mark.parametrize("values", [
+    pytest.param(
+        ["x"], id="string-values",
+        marks=pytest.mark.xfail(
+            strict=True,
+            raises=duckdb.BinderException,
+            reason="DuckDB cannot bind the unknown categorical attribute",
+        ),
+    ),
+    pytest.param(
+        [1, "x"], id="mixed-values",
+        marks=pytest.mark.xfail(
+            strict=True,
+            raises=TypeError,
+            reason="The builder validates values for an unknown attribute",
+        ),
+    ),
+])
+def test_unknown_categorical_attribute_matches_no_rows(
+    t4c8_study_1: GenotypeDataStudy,
+    values: Any,
+) -> None:
+    variants = cast(DuckDb2Variants, t4c8_study_1.backend)
+
+    sql, = variants.query_builder.build_summary_variants_query(
+        categorical_attr_filter=[("unknown_attr", values)],
+    )
+    with variants.connection_factory.connect().cursor() as cursor:
+        rows = cursor.execute(sql).fetchall()
+
+    assert rows == []
+
+
 @pytest.mark.parametrize("params, count", [
     ({"regions": [Region("chr1")]}, 4),
     ({"regions": [Region("chr1", None, 55)]}, 1),
