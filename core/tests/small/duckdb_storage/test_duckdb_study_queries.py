@@ -12,6 +12,7 @@ from gpf.duckdb_storage.duckdb_legacy_genotype_storage import (
 from gpf.genotype_storage.genotype_storage import GenotypeStorage
 from gpf.genotype_storage.genotype_storage_registry import (
     GenotypeStorageRegistry,
+    get_genotype_storage_factory,
 )
 from gpf.inmemory_storage.inmemory_genotype_storage import (
     InmemoryGenotypeStorage,
@@ -108,10 +109,16 @@ def test_legacy_study_applies_every_categorical_attribute(
     assert positions == [7, 9]
 
 
-@pytest.fixture(params=["inmemory", "duckdb_legacy"])
+@pytest.fixture(params=["inmemory", "duckdb_legacy", "duckdb_parquet"])
 def member_filter_storage(
     tmp_path: Path, request: pytest.FixtureRequest,
 ) -> GenotypeStorage:
+    if request.param == "duckdb_parquet":
+        return get_genotype_storage_factory("duckdb_parquet")({
+            "id": "parquet",
+            "storage_type": "duckdb_parquet",
+            "base_dir": str(tmp_path / "storage"),
+        })
     if request.param == "duckdb_legacy":
         return DuckDbLegacyStorage({
             "id": "legacy",
