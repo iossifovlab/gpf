@@ -53,11 +53,16 @@ def test_missing_key_rejects_the_allele(ranges: tuple[Any, Any]) -> None:
     assert filter_real_attr(allele, [("k", ranges)]) is False
 
 
+@pytest.fixture(params=[None, math.nan, np.float32("nan")])
+def null_value(request: pytest.FixtureRequest) -> Any:
+    return request.param
+
+
 @pytest.fixture(params=["summary", "family"])
 def allele_with_null_attribute(
-    request: pytest.FixtureRequest, trio: Family,
+    request: pytest.FixtureRequest, trio: Family, null_value: Any,
 ) -> SummaryAllele:
-    attributes = {"k": None}
+    attributes = {"k": null_value}
     if request.param == "family":
         return make_allele(trio, attributes=attributes)
     return summary_allele(attributes)
@@ -155,7 +160,7 @@ def test_inverted_range_rejects_the_value_without_an_error() -> None:
 
 
 @pytest.mark.parametrize("val", [
-    0, 1, 2, 0.5, math.nan, np.float32(1.0), np.int64(2)])
+    0, 1, 2, 0.5, np.float32(1.0), np.int64(2)])
 @pytest.mark.parametrize("rmin", [None, 0, 1, 2])
 @pytest.mark.parametrize("rmax", [None, 0, 1, 2])
 def test_frequency_and_real_attribute_filters_agree_for_non_null_values(
