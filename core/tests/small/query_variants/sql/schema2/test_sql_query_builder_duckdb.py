@@ -115,6 +115,25 @@ def test_unknown_real_attribute_makes_conjunction_false(
     assert rows == []
 
 
+@pytest.mark.xfail(
+    strict=True,
+    raises=duckdb.BinderException,
+    reason="DuckDB cannot bind the standalone unknown numeric attribute",
+)
+def test_standalone_unknown_real_attribute_matches_no_rows(
+    t4c8_study_1: GenotypeDataStudy,
+) -> None:
+    variants = cast(DuckDb2Variants, t4c8_study_1.backend)
+    sql, = variants.query_builder.build_summary_variants_query(
+        real_attr_filter=[("no_such", (1.0, 2.0))],
+    )
+
+    with variants.connection_factory.connect().cursor() as cursor:
+        rows = cursor.execute(sql).fetchall()
+
+    assert rows == []
+
+
 @pytest.mark.parametrize("values", [
     pytest.param(
         ["x"], id="string-values",

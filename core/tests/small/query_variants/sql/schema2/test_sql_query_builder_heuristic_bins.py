@@ -359,6 +359,15 @@ def test_frequency_bins_of_ultra_rare(builder: QueryBuilderBase) -> None:
     assert builder.calc_frequency_bins(ultra_rare=True) == ["0", "1"]
 
 
+def test_frequency_bins_of_ultra_rare_with_not_denovo(
+    builder: QueryBuilderBase,
+) -> None:
+    bins = builder.calc_frequency_bins(
+        inheritance=["not denovo"], ultra_rare=True)
+
+    assert bins == ["0", "1"]
+
+
 def test_frequency_bins_of_rare_frequency_filter(
     builder: QueryBuilderBase,
 ) -> None:
