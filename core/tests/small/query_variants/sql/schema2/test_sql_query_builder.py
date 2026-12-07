@@ -105,6 +105,15 @@ def sql_schema() -> Schema:
     )
 
 
+def test_family_query_rejects_a_nonnumeric_real_attribute_bound(
+    sql_builder: SqlQueryBuilder,
+) -> None:
+    with pytest.raises(ValueError, match="bound"):
+        sql_builder.build_family_variants_query(
+            real_attr_filter=[("af_allele_freq", ("invalid", 1.0))],
+        )
+
+
 @pytest.fixture
 def sql_builder(
     sql_schema: Schema,

@@ -4,7 +4,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 import pytest
@@ -82,12 +82,14 @@ def test_summary_queries(
     assert len(vs) == ecount
 
 
-def test_legacy_study_applies_every_categorical_attribute(
+@pytest.mark.parametrize("storage_type", ["duckdb_legacy", "duckdb"])
+def test_study_applies_every_categorical_attribute(
     tmp_path: Path, request: pytest.FixtureRequest,
+    storage_type: str,
 ) -> None:
-    storage = DuckDbLegacyStorage({
-        "id": "legacy",
-        "storage_type": "duckdb_legacy",
+    storage = get_genotype_storage_factory(storage_type)({
+        "id": "categorical",
+        "storage_type": storage_type,
         "db": "storage.db",
         "base_dir": str(tmp_path),
     })
@@ -133,6 +135,26 @@ def legacy_binned_study(
         "db": "storage.db",
         "base_dir": str(tmp_path),
     })
+    with _import_binned_study(tmp_path, storage) as study:
+        yield study, storage
+
+
+@pytest.fixture
+def binned_study(tmp_path: Path) -> Iterator[GenotypeData]:
+    storage = get_genotype_storage_factory("duckdb")({
+        "id": "duckdb",
+        "storage_type": "duckdb",
+        "db": "storage.db",
+        "base_dir": str(tmp_path),
+    })
+    with _import_binned_study(tmp_path, storage) as study:
+        yield study
+
+
+@contextmanager
+def _import_binned_study(
+    tmp_path: Path, storage: GenotypeStorage,
+) -> Iterator[GenotypeData]:
     pedigree = setup_pedigree(
         tmp_path / "input.ped",
         """
@@ -153,7 +175,7 @@ def legacy_binned_study(
         """)
     instance = foobar_gpf(tmp_path, storage)
     try:
-        study = vcf_study(
+        yield vcf_study(
             tmp_path, "region_bins", pedigree, [vcf], gpf_instance=instance,
             project_config_update={
                 "partition_description": {
@@ -161,7 +183,6 @@ def legacy_binned_study(
                 },
             },
         )
-        yield study, storage
     finally:
         instance.shutdown()
 
@@ -305,6 +326,41 @@ def test_legacy_unmappable_region_keeps_exact_predicate(
         )
     assert REGION_BIN_PREDICATE.search(caplog.text) is None
     assert sorted(row[1] for row in results.elements()) == positions
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="Region pruning drops deletions that start in an earlier bin",
+)
+def test_current_bounded_region_keeps_spanning_deletion(
+    binned_study: GenotypeData,
+    legacy_query: str,
+) -> None:
+    regions = [Region("foo", 11, 11)]
+    family_id = "f1" if legacy_query == "family" else None
+
+    results = _legacy_region_results(binned_study, legacy_query, regions)
+
+    assert results == Counter({
+        ("foo", 8, 11, "AACG", "A", family_id): 1,
+        ("foo", 11, 11, "G", "T", family_id): 1,
+    })
+
+
+def test_current_gene_outside_requested_region_returns_no_rows(
+    binned_study: GenotypeData,
+    legacy_query: str,
+) -> None:
+    genes = ["g1"]
+
+    known = _legacy_region_results(
+        binned_study, legacy_query, [Region("foo", 11, 11)], genes=genes)
+    unknown = _legacy_region_results(
+        binned_study, legacy_query, [Region("unknown", 1, 10)], genes=genes)
+
+    assert known
+    assert unknown == Counter()
 
 
 @pytest.fixture(params=["inmemory", "duckdb_legacy", "duckdb_parquet"])

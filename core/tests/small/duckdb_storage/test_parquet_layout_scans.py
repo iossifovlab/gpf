@@ -12,6 +12,7 @@ from gain.genomic_resources.testing import (
 from gpf.duckdb_storage.duckdb_legacy_genotype_storage import (
     DuckDbLegacyStorage,
 )
+from gpf.genotype_storage.genotype_storage import GenotypeStorage
 from gpf.genotype_storage.genotype_storage_registry import (
     get_genotype_storage_factory,
 )
@@ -39,7 +40,7 @@ def duckdb_storage_parquet(
 
 def imported_study(
     root_path: pathlib.Path,
-    duckdb_storage: DuckDbLegacyStorage,
+    duckdb_storage: GenotypeStorage,
 ) -> GenotypeData:
 
     gpf_instance = foobar_gpf(root_path, duckdb_storage)
@@ -108,3 +109,20 @@ def test_parquet_storage(
 
     vs = list(study.query_variants())
     assert len(vs) == 2
+
+
+def test_current_parquet_storage_queries_imported_variants(
+    tmp_path: pathlib.Path,
+    request: pytest.FixtureRequest,
+) -> None:
+    storage = get_genotype_storage_factory("duckdb_parquet")({
+        "id": "parquet",
+        "storage_type": "duckdb_parquet",
+        "base_dir": str(tmp_path / "storage"),
+    })
+    request.addfinalizer(storage.shutdown)
+    study = imported_study(tmp_path, storage)
+
+    variants = list(study.query_variants())
+
+    assert sorted(variant.position for variant in variants) == [13, 14]

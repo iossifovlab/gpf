@@ -8,6 +8,7 @@ from typing import Any
 
 import duckdb
 import pytest
+from pytest_mock import MockerFixture
 
 from gpf.duckdb_storage.duckdb2_variants import DuckDb2Runner
 
@@ -156,6 +157,27 @@ def test_run_close_at_a_none_value_stops_before_the_next_row() -> None:
     runner.run()
 
     assert drain(result_queue) == [(1, "a")]
+
+
+def test_cancellation_stops_fetching_from_the_cursor(
+    mocker: MockerFixture,
+) -> None:
+    connection = mocker.MagicMock(spec=duckdb.DuckDBPyConnection)
+    cursor = connection.cursor.return_value.__enter__.return_value
+    cursor.fetchone.side_effect = [(1,), (2,), None]
+    cursor.execute.return_value.fetchall.return_value = [(1,), (2,)]
+
+    def cancel_after_first_row(_record: tuple[int]) -> None:
+        runner.close()
+
+    runner, _ = build_runner(
+        [Q3], deserializer=cancel_after_first_row, connection=connection)
+
+    runner.run()
+
+    cursor.fetchone.assert_called_once_with()
+    cursor.fetchall.assert_not_called()
+    cursor.execute.return_value.fetchall.assert_not_called()
 
 
 def test_run_query_error_puts_the_exception_after_earlier_rows(
