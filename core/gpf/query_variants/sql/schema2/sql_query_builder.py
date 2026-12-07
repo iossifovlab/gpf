@@ -48,7 +48,7 @@ CategoricalAttrFilterType = list[tuple[str, list[str] | list[int] | None]]
 
 
 # family_variant_table & summary_allele_table are mandatory
-# - no reliance on a variants table as in impala
+# - no separate variants table
 @dataclass(frozen=True)
 class Db2Layout:
     """Genotype data layout in the database."""

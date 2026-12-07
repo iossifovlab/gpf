@@ -76,7 +76,6 @@ def test_summary_variants_seen_as_denovo_single_allele(
 
 
 @pytest.mark.gs_inmemory
-@pytest.mark.gs_impala2
 @pytest.mark.parametrize("region,seen_as_denovo", [
     (Region("chr1", 5, 5), [False, False]),
     (Region("chr1", 6, 6), [True, False]),

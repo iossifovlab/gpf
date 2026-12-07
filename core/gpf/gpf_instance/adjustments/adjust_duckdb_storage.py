@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 
 class AdjustDuckDbStorageCommand(AdjustmentsCommand):
-    """Adjusts impala storage."""
+    """Adjusts DuckDB storage."""
 
     def __init__(
         self, instance_dir: str, storage_id: str,

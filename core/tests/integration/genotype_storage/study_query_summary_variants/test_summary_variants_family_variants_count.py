@@ -74,7 +74,6 @@ def test_summary_variants_family_variants_count_single_allele(
 
 
 @pytest.mark.gs_inmemory
-@pytest.mark.gs_impala2(reason="supported for impala schema2")
 @pytest.mark.parametrize("region,family_variants_count", [
     (Region("chr1", 5, 5), [1, 1]),
     (Region("chr1", 6, 6), [1, 2]),
@@ -92,26 +91,4 @@ def test_summary_variants_family_variants_count_multi_allele(
     assert aa0.get_attribute("family_variants_count") == \
         family_variants_count[0]
     assert aa1.get_attribute("family_variants_count") == \
-        family_variants_count[1]
-
-
-@pytest.mark.gs_impala2(reason="supported for impala schema2")
-@pytest.mark.parametrize("region,family_variants_count", [
-    (Region("chr1", 5, 5), [1, 1]),
-    (Region("chr1", 6, 6), [1, 2]),
-    (Region("chr1", 7, 7), [2, 1]),
-    (Region("chr1", 8, 8), [2, 2]),
-])
-def test_summary_variants_family_alleles_count_multi_allele(
-        region: Region, family_variants_count: list[int],
-        imported_study: GenotypeData) -> None:
-
-    svs = list(imported_study.query_summary_variants(regions=[region]))
-    assert len(svs) == 1
-    assert len(svs[0].alt_alleles) == 2
-    aa0, aa1 = svs[0].alt_alleles
-
-    assert aa0.get_attribute("family_alleles_count") == \
-        family_variants_count[0]
-    assert aa1.get_attribute("family_alleles_count") == \
         family_variants_count[1]

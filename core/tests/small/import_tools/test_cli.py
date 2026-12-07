@@ -34,7 +34,6 @@ def simple_study_dir(
         resources_dir / "vcf_import", tmp_path, dirs_exist_ok=True,
     )
 
-    # copyint to hdfs and impala is too slow so we remove that step
     config_fn = str(tmp_path / "import_config.yaml")
     with open(config_fn, "rt") as file:
         config = yaml.safe_load(file.read())
@@ -42,7 +41,7 @@ def simple_study_dir(
         "id": "genotype_inmemory",
         "storage_type": "inmemory",
         "dir": str(tmp_path),
-    }  # don't import into impala
+    }
     with open(config_fn, "wt") as file:
         yaml.safe_dump(config, file)
 

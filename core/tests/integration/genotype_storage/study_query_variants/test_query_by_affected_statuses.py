@@ -50,7 +50,6 @@ def imported_study(
         gpf_instance=gpf_instance)
 
 
-@pytest.mark.no_gs_impala
 @pytest.mark.parametrize(
     "affected_statuses,count",
     [
@@ -69,32 +68,3 @@ def test_query_by_affected_statues(
     vs = list(imported_study.query_variants(
         affected_statuses=affected_statuses))
     assert len(vs) == count
-
-
-@pytest.mark.gs_impala
-def test_query_by_affected_statuses_does_not_work_schema1(
-    imported_study: GenotypeData,
-) -> None:
-    all_variants = list(imported_study.query_variants())
-    all_variants.sort()
-    affected_variants = list(imported_study.query_variants(
-        affected_statuses="affected",
-    ))
-    affected_variants.sort()
-
-    unaffected_variants = list(imported_study.query_variants(
-        affected_statuses="unaffected",
-    ))
-    unaffected_variants.sort()
-
-    assert len(all_variants) == len(affected_variants)
-    assert len(all_variants) == len(unaffected_variants)
-
-    assert all(
-        v1 == v2 for v1, v2
-        in zip(all_variants, affected_variants, strict=True)
-    )
-    assert all(
-        v1 == v2 for v1, v2
-        in zip(all_variants, unaffected_variants, strict=True)
-    )

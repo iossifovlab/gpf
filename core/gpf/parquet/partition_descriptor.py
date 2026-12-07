@@ -24,7 +24,6 @@ from gain.utils.regions import (
     calc_bin_index,
 )
 
-from gpf.variants.attributes import TransmissionType
 from gpf.variants.family_variant import FamilyAllele
 from gpf.variants.variant import SummaryAllele
 
@@ -459,11 +458,7 @@ class PartitionDescriptor:
         return "3"
 
     def summary_partition_schema(self) -> list[tuple[str, str]]:
-        """Build summary parquet dataset partition schema for table creation.
-
-        When creating an Impala or BigQuery table it is helpful to have
-        the list of partitions and types used in the parquet dataset.
-        """
+        """Build summary parquet dataset partition schema for table creation."""
         result = []
         if self.has_region_bins():
             result.append(("region_bin", "string"))
@@ -474,11 +469,7 @@ class PartitionDescriptor:
         return result
 
     def family_partition_schema(self) -> list[tuple[str, str]]:
-        """Build family dataset partition schema for table creation.
-
-        When creating an Impala or BigQuery table it is helpful to have
-        the list of partitions and types used in the parquet dataset.
-        """
+        """Build family dataset partition schema for table creation."""
         result = self.summary_partition_schema()
         if self.has_family_bins():
             result.append(("family_bin", "int8"))
@@ -544,31 +535,6 @@ class PartitionDescriptor:
         """
         partition = self.summary_partition(
             allele, seen_as_denovo=seen_as_denovo)
-        if self.has_family_bins():
-            partition.append((
-                "family_bin",
-                str(self.make_family_bin(allele.family_id)),
-            ))
-        return partition
-
-    def schema1_partition(
-        self, allele: FamilyAllele,
-    ) -> list[tuple[str, str]]:
-        """Produce Schema1 family partition for an allele.
-
-        The partition is returned as a list of tuples consiting of the
-        name of the partition and the value.
-
-        Example:
-        [
-            ("region_bin", "chr1_0"),
-            ("frequency_bin", "0"),
-            ("coding_bin", "1"),
-            ("family_bin", "1)
-        ]
-        """
-        is_denovo = allele.transmission_type == TransmissionType.denovo
-        partition = self.summary_partition(allele, seen_as_denovo=is_denovo)
         if self.has_family_bins():
             partition.append((
                 "family_bin",

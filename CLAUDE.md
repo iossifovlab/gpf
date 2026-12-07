@@ -48,16 +48,6 @@ uv sync --find-links ./dist/gain --all-packages --all-groups
 uv sync --find-links ./dist/gain --package gpf-federation --group dev
 ```
 
-The storage backends (`impala_storage/`, `impala2_storage/`,
-`gcp_storage/`) are deliberately **not** workspace members
-— their heavy backend deps (Hadoop, Google Cloud SDKs)
-would otherwise enter the workspace lockfile. Install
-standalone:
-
-```bash
-uv pip install -e ./impala_storage
-```
-
 Run any command in the project's environment without
 activation via `uv run` (canonical form — works in any
 fresh shell, no activation required). Run each line in a
@@ -279,7 +269,7 @@ cd web_api && uv run pytest -v -n 5 gpf_web/
 ```
 
 Test markers in `core/pytest.ini`: genotype storage
-(`gs_impala`, `gs_impala2`, `gs_inmemory`, `gs_gcp`,
+(`gs_inmemory`,
 `gs_duckdb`, `gs_duckdb_parquet`, `gs_schema2`,
 `gs_parquet` and `no_gs_*` exclusion variants) and GRR
 (`grr_rw`, `grr_ro`, `grr_full`, `grr_http`, `grr_tabix`).
@@ -442,8 +432,6 @@ build.
 - **`web_api/`** — Web application: Django REST API on
   top of GPF. Python package: `gpf_web`. Depends on
   `gpf` and `gain`.
-- **`impala_storage/`**, **`impala2_storage/`**,
-  **`gcp_storage/`** — optional storage backends
 - **`federation/`** — federated query support
 - **`rest_client/`** — REST API client library
 
@@ -614,7 +602,7 @@ REST Request → GPF Web Django App
     → QueryBaseView (OAuth2 auth + dataset permissions)
     → QueryTransformer (request normalization)
     → GPF Core (GPFInstance / study)
-        → Genotype Storage (DuckDB / Parquet / Impala)
+        → Genotype Storage (DuckDB / Parquet)
         → Annotation Engine
         → Genomic Resource Repository
     → ResponseTransformer (result formatting)

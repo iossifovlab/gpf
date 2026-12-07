@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 
 class DatasetHelpers:
-    """Helper class for work with studies in impala genotype storage."""
+    """Manage study configuration files."""
 
     def __init__(self, gpf_instance: GPFInstance | None = None) -> None:
         if gpf_instance is None:

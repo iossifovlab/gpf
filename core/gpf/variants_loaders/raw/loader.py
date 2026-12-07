@@ -354,61 +354,6 @@ class VariantsLoader(CLILoader):
         """Return list of all chromosomes."""
 
 
-class VariantsLoaderDecorator(VariantsLoader):
-    """Base class for wrapping and decoring a variant loader."""
-
-    def __init__(self, variants_loader: VariantsLoader) -> None:
-
-        super().__init__(
-            variants_loader.families,
-            variants_loader.filenames,
-            genome=variants_loader.genome,
-            transmission_type=variants_loader.transmission_type,
-            params=variants_loader.params,
-            attributes=variants_loader._attributes,  # ruff: ignore[private-member-access]
-        )
-        self.variants_loader = variants_loader
-
-    def get_attribute(self, key: str) -> Any:
-        result = self._attributes.get(key, None)
-        if result is not None:
-            return result
-
-        return self.variants_loader.get_attribute(key)
-
-    def __getattr__(self, attr: str) -> Any:
-        return getattr(self.variants_loader, attr, None)
-
-    @property
-    def annotation_schema(self) -> list[Attribute] | None:
-        return self.variants_loader.annotation_schema
-
-    @classmethod
-    def build_cli_arguments(cls, params: dict) -> str:
-        raise NotImplementedError
-
-    @classmethod
-    def cli_defaults(cls) -> dict[str, Any]:
-        raise NotImplementedError
-
-    @classmethod
-    def cli_arguments(
-        cls, parser: argparse.ArgumentParser, *,
-        options_only: bool = False,
-    ) -> None:
-        raise NotImplementedError
-
-    def build_arguments_dict(self) -> dict:
-        return self.variants_loader.build_arguments_dict()
-
-    def close(self) -> None:
-        self.variants_loader.close()
-
-    @property
-    def chromosomes(self) -> list[str]:
-        return self.variants_loader.chromosomes
-
-
 class VariantsGenotypesLoader(VariantsLoader):
     """Base class for variants loaders.
 

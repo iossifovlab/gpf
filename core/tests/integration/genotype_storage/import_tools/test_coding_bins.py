@@ -103,8 +103,6 @@ def vcf_fixture(
 
 
 @pytest.mark.gs_duckdb(reason="supported for schema2 duckdb")
-@pytest.mark.gs_impala2(reason="supported for schema2 impala")
-@pytest.mark.gs_gcp(reason="supported for gcp")
 def test_coding_bin_for_vcf(
     vcf_fixture: tuple[pathlib.Path, GenotypeData],
 ) -> None:
@@ -130,8 +128,6 @@ def test_coding_bin_for_vcf(
 
 
 @pytest.mark.gs_duckdb(reason="supported for schema2 duckdb")
-@pytest.mark.gs_impala2(reason="supported for schema2 impala")
-@pytest.mark.gs_gcp(reason="supported for gcp")
 @pytest.mark.parametrize(
     "effect_types,count",
     [
@@ -222,8 +218,6 @@ def denovo_fixture(
 
 
 @pytest.mark.gs_duckdb(reason="supported for schema2 duckdb")
-@pytest.mark.gs_impala2(reason="supported for schema2 impala")
-@pytest.mark.gs_gcp(reason="supported for gcp")
 def test_denovo_coding_bin_for_denovo_import(
     denovo_fixture: tuple[pathlib.Path, GenotypeData],
 ) -> None:
@@ -248,8 +242,6 @@ def test_denovo_coding_bin_for_denovo_import(
 
 
 @pytest.mark.gs_duckdb(reason="supported for schema2 duckdb")
-@pytest.mark.gs_impala2(reason="supported for schema2 impala")
-@pytest.mark.gs_gcp(reason="supported for gcp")
 @pytest.mark.parametrize(
     "effect_types,count",
     [

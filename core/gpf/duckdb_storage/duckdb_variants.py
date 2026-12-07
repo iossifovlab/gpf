@@ -75,7 +75,7 @@ class DuckDbRunner(QueryRunner):
 
 
 class DuckDbQueryDialect(Dialect):
-    """Abstracts away details related to bigquery."""
+    """Query variants from legacy DuckDB storage."""
 
     def __init__(self, ns: str | None = None):
         super().__init__(namespace=ns)

@@ -119,19 +119,3 @@ GPF Instance Configuration
       storage_type: duckdb_parquet
       base_dir: '%($DUCKDB_STORAGE)s/parquet'
       memory_limit: 12GB
-
-    - id: genotype_impala
-      storage_type: impala
-      read_only: false
-      hdfs:
-        base_dir: /user/%(instance_id)s/studies
-        host: localhost
-        port: 8020
-        replication: 1
-      impala:
-        db: '%(instance_id)s'
-        hosts:
-        - localhost
-        port: 21050
-        pool_size: 3
-  

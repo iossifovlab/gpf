@@ -33,21 +33,10 @@ def _duckdb_parquet_storage(tmp_path: pathlib.Path) -> dict[str, Any]:
     }
 
 
-def _impala_storage() -> dict[str, Any]:
+def _inmemory_storage() -> dict[str, Any]:
     return {
-        "id": "genotype_impala",
-        "storage_type": "impala",
-        "hdfs": {
-            "base_dir": "/user/data_hg38_local/studies",
-            "host": "hdfs",
-            "port": "8020",
-        },
-        "impala": {
-            "db": "data_hg38_local",
-            "hosts": ["impala1"],
-            "port": "21050",
-            "pool_size": "3",
-        },
+        "id": "genotype_inmemory",
+        "storage_type": "inmemory",
     }
 
 
@@ -218,17 +207,17 @@ def test_execute_raises_when_no_storage_matches(
 def test_execute_raises_when_storage_is_not_duckdb(
     tmp_path: pathlib.Path, write_instance: WriteInstance,
 ) -> None:
-    write_instance([_impala_storage()])
+    write_instance([_inmemory_storage()])
     cmd = AdjustDuckDbStorageCommand(
-        str(tmp_path), "genotype_impala", base_dir=str(tmp_path / "new"),
+        str(tmp_path), "genotype_inmemory", base_dir=str(tmp_path / "new"),
     )
 
     with pytest.raises(
-        ValueError, match=r"^unexpected storage type: impala$",
+        ValueError, match=r"^unexpected storage type: inmemory$",
     ):
         cmd.execute()
 
-    assert _storages(cmd)[0].to_dict() == _impala_storage()
+    assert _storages(cmd)[0].to_dict() == _inmemory_storage()
 
 
 def test_execute_skips_keys_that_parquet_model_does_not_have(

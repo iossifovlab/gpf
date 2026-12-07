@@ -325,11 +325,6 @@ LOGGING = {
             "propagate": True,
             "level": "INFO",
         },
-        "impala": {
-            "handlers": ["console", "logdebug"],
-            "level": "WARNING",
-            "propagate": True,
-        },
         "fsspec": {
             "handlers": ["console", "logdebug"],
             "level": "WARNING",

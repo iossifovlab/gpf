@@ -47,7 +47,6 @@ def main(
     args = parser.parse_args(argv)
 
     VerbosityConfiguration.set(args)
-    logging.getLogger("impala").setLevel(logging.WARNING)
 
     if gpf_instance is None:
         gpf_instance = GPFInstance.build()

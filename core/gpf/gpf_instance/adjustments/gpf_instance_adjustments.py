@@ -18,9 +18,6 @@ from gpf.gpf_instance.adjustments.adjust_command import (
 from gpf.gpf_instance.adjustments.adjust_duckdb_storage import (
     AdjustDuckDbStorageCommand,
 )
-from gpf.gpf_instance.adjustments.adjust_impala_storage import (
-    AdjustImpalaStorageCommand,
-)
 
 logger = logging.getLogger("gpf_instance_adjustments")
 
@@ -250,10 +247,6 @@ def cli(argv: list[str] | None = None) -> None:
         "instance_id", type=str,
         help="new GPF instance ID")
 
-    parser_impala_storage = subparsers.add_parser(
-        "impala-storage", help="adjust the GPF instance impala storage")
-    AdjustImpalaStorageCommand.add_arguments(parser_impala_storage)
-
     parser_duckdb_storage = subparsers.add_parser(
         "duckdb-storage", help="adjust the GPF instance DuckDb storage")
     AdjustDuckDbStorageCommand.add_arguments(parser_duckdb_storage)
@@ -289,11 +282,6 @@ def cli(argv: list[str] | None = None) -> None:
 
     if args.command == "id":
         with InstanceIdCommand(instance_dir, args.instance_id) as cmd:
-            cmd.execute()
-
-    elif args.command == "impala-storage":
-        with AdjustImpalaStorageCommand(
-                instance_dir, **vars(args)) as cmd:
             cmd.execute()
 
     elif args.command == "storage":

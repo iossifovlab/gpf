@@ -23,9 +23,8 @@ form they consist of 3 sections:
 files and the configuration options required to read these files successfully.
 - Processing config: describing how the input is supposed to be handled and
 processed.
-- Destination: describing where to store the generated data. For example this
-could be an impala table. This section also includes the
-partition_description.
+- Destination: selects the genotype storage for the generated data.
+  The ``partition_description`` section controls how the data is partitioned.
 
 Import Tools configuration format
 ---------------------------------
@@ -93,24 +92,6 @@ Import Tools configuration format
     (optional by default use the default storage of the gpf instance)
     destination:
         storage_id: "id in gpf_instance"
-        (OR)
-        storage_type: impala
-        (OR)
-        storage_type: impala
-        id: storage_id
-        hdfs:
-            base_dir: "/user/impala_schema_1/studies"
-            host: seqclust0
-            port: 8020
-            replication: 1
-        impala:
-            db: "impala_schema_1"
-            hosts:
-                - seqclust0
-                - seqclust1
-                - seqclust2
-            port: 21050
-            pool_size: 3
 
     parquet_row_group_size:
         vcf: 30M
@@ -214,22 +195,6 @@ the cluster.
 
 
 
-Example of import_project.yaml from existing schema2 parquet files
-##################################################################
-
-NOTE: This fails for now, but we will soon repair it.
-
-.. code:: yaml
-
-    id: whole_exome_ten_families_BQ
-    
-    processing_config:
-      parquet_dataset_dir: ./whole_exome_ten_families
-    
-    destination:
-      storage_id: ivan_BIGQUERY
-
-    
 Example of import_project.yaml for creating schema2 parquet files
 #################################################################
 
