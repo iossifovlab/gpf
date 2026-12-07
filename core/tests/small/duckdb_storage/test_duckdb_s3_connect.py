@@ -48,18 +48,24 @@ def test_s3_start_uses_configured_memory_limit(
     mocker: MockerFixture,
 ) -> None:
     """Apply the configured limit to the live DuckDB connection."""
-    mocker.patch.object(
-        duckdb_genotype_storage, "create_s3_secret_clause",
-        return_value="SELECT 1",
-    )
-    mocker.patch.object(
-        duckdb_genotype_storage, "create_s3_attach_db_clause",
-        return_value="SELECT 1",
+    create_connection = duckdb_genotype_storage.create_memory_connection
+    factory = mocker.patch.object(
+        duckdb_genotype_storage, "create_memory_connection",
     )
 
-    with s3_storage.connect() as connection:
+    def connect_locally(*, memory_limit: str | None) -> MagicMock:
+        connection = MagicMock(wraps=create_connection(
+            memory_limit=memory_limit))
+        connection.sql.return_value = None
+        return connection
+
+    factory.side_effect = connect_locally
+    connection = s3_storage.connect()
+    try:
         result = connection.execute(
             "SELECT current_setting('memory_limit')").fetchone()
+    finally:
+        connection.close()
 
     assert result == ("953.6 MiB",)
 

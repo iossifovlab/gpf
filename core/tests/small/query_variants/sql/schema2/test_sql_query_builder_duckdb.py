@@ -12,6 +12,7 @@ from gain.genomic_resources.testing import (
 )
 from gain.utils.regions import Region
 from sqlglot import parse_one
+from sqlglot.errors import TokenError
 
 from gpf.duckdb_storage.duckdb2_variants import DuckDb2Runner, DuckDb2Variants
 from gpf.genotype_storage.genotype_storage_registry import (
@@ -91,6 +92,29 @@ def test_query_summary_variants_counting(
     assert len(svs) == count
 
 
+@pytest.mark.xfail(
+    strict=True,
+    raises=duckdb.BinderException,
+    reason="DuckDB cannot bind the unknown numeric attribute no_such",
+)
+def test_unknown_real_attribute_makes_conjunction_false(
+    t4c8_study_1: GenotypeDataStudy,
+) -> None:
+    variants = cast(DuckDb2Variants, t4c8_study_1.backend)
+    queries = variants.query_builder.build_summary_variants_query(
+        real_attr_filter=[
+            ("no_such", (1.0, 2.0)),
+            ("af_allele_freq", (0.1, None)),
+        ],
+    )
+
+    sql, = queries
+    with variants.connection_factory.connect().cursor() as cursor:
+        rows = cursor.execute(sql).fetchall()
+
+    assert rows == []
+
+
 @pytest.mark.parametrize("params, count", [
     ({"regions": [Region("chr1")]}, 4),
     ({"regions": [Region("chr1", None, 55)]}, 1),
@@ -163,16 +187,29 @@ def test_family_id_with_quote_matches_no_family_rows(
     assert len(rows) == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="The bin filter misses the decoded Hive partition value",
-)
-def test_percent_escaped_hive_bin_keeps_matching_summary_allele(
+@pytest.mark.parametrize("chrom", [
+    pytest.param(
+        "ctg%41", id="percent-escaped",
+        marks=pytest.mark.xfail(
+            strict=True,
+            raises=AssertionError,
+            reason="The bin filter misses the decoded Hive partition value",
+        ),
+    ),
+    pytest.param(
+        "ctg'1", id="single-quote",
+        marks=pytest.mark.xfail(
+            strict=True,
+            raises=TokenError,
+            reason="The region bin literal contains an unescaped single quote",
+        ),
+    ),
+])
+def test_hive_bin_keeps_matching_summary_allele(
     tmp_path: Path,
     t4c8_study_1: GenotypeDataStudy,
+    chrom: str,
 ) -> None:
-    chrom = "ctg%41"
     genome = setup_genome(tmp_path / "genome.fa", f">{chrom}\nACGT\n")
     partition = tmp_path / f"region_bin={chrom}_0"
     partition.mkdir()
@@ -189,17 +226,18 @@ def test_percent_escaped_hive_bin_keeps_matching_summary_allele(
     )
     with duckdb.connect() as connection:
         connection.sql("""
-            SELECT 'ctg%41' AS chromosome, 1 AS position, 1 AS end_position,
+            SELECT ? AS chromosome, 1 AS position, 1 AS end_position,
                    0 AS bucket_index, 0 AS summary_index, 1 AS allele_index,
                    'matching allele' AS summary_variant_data
-        """).write_parquet(parquet_path)
+        """, params=[chrom]).write_parquet(parquet_path)
         connection.read_parquet(
             parquet_path, hive_partitioning=True,
         ).create_view("alleles")
 
-        sql, = builder.build_summary_variants_query(
+        queries = builder.build_summary_variants_query(
             regions=[Region(chrom, 1, 1)])
-        rows = connection.execute(sql).fetchall()
+        assert len(queries) == 1
+        rows = connection.execute(queries[0]).fetchall()
 
     assert rows == [(0, 0, 1, "matching allele")]
 
@@ -251,6 +289,15 @@ def test_family_tag_query_intersects_explicit_ids(
         family_ids=family_ids, tags_query=tags)
 
     assert [variant.family_id for variant in variants] == expected
+
+
+def test_empty_family_tag_query_preserves_explicit_ids(
+    mixed_tag_study: GenotypeDataStudy,
+) -> None:
+    variants = mixed_tag_study.query_variants(
+        family_ids=["single"], tags_query=TagsQuery())
+
+    assert [variant.family_id for variant in variants] == ["single"]
 
 
 @pytest.mark.xfail(

@@ -228,6 +228,17 @@ def test_region_bins_condition(sql_builder: SqlQueryBuilder) -> None:
     assert rb.sql(pretty=False) == "sa.region_bin IN ('chr1_0', 'chr1_1')"
 
 
+def test_integer_region_bins_use_numeric_literals(
+    sql_builder_with_descriptor: SqlQueryBuilder,
+) -> None:
+    sql, = sql_builder_with_descriptor.build_summary_variants_query(
+        regions=[Region("chr1", 1, 25)])
+
+    bins, = parse_one(sql, read="duckdb").find_all(exp.In)
+    assert bins.this == exp.column("region_bin", table="sa")
+    assert {literal.sql() for literal in bins.expressions} == {"0", "1", "2"}
+
+
 def test_regions_condition(sql_builder: SqlQueryBuilder) -> None:
     regs = sql_builder.regions(
         [Region("chr1", 1, 10)],
