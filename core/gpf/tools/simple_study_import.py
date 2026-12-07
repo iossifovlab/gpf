@@ -208,7 +208,6 @@ def main(
 
     args = cli_arguments(dae_config, argv)
     VerbosityConfiguration.set(args)
-    logging.getLogger("impala").setLevel(logging.WARNING)
 
     import_project = build_import_project(args, gpf_instance=gpf_instance)
     run_with_project(import_project)

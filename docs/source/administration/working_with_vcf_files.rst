@@ -111,33 +111,16 @@ a file named ``HG00731_HG00732.vcf``, run::
 Importing the data into GPF
 ###########################
 
-To import the collected data into the GPF system, it's recommended to use the
-``impala_batch_import.py`` tool. To do so, run::
+Run ``simple_study_import`` to import the pedigree and VCF files into
+the default genotype storage of your GPF instance::
 
-    impala_batch_import.py PR05.ped \
-    --vcf-files HG00731_HG00732.vcf HG00733.vcf \
-    --gs genotype_impala \
-    --id 1KGP \
-    -o parquet
+    simple_study_import PR05.ped \
+        --vcf-files HG00731_HG00732.vcf HG00733.vcf \
+        --id 1KGP
 
-.. note::
+Use ``--genotype-storage`` to select a different configured storage.
 
-    To see a list of it's commands, use::
-
-        impala_batch_import.py --help
-
-
-Navigate to the newly created `parquet` directory::
-
-    cd parquet
-
-and run this command to initiate the importing::
-
-    make -j 10
-
-This command will take some time to complete.
-
-Afer it's done, run the GPF web server::
+After the import finishes, run the GPF web server::
 
     wdaemanage.py runserver 0.0.0.0:8000
 

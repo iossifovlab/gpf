@@ -15,8 +15,6 @@ https://iossifovlab.com/gpfdocs/.
 - **`web_api/`** — Web application and REST API
   (Django 5.2). Python package: `gpf_web`. Depends on
   `gpf` and `gain`.
-- **`impala_storage/`**, **`impala2_storage/`**,
-  **`gcp_storage/`** — optional genotype storages
 - **`federation/`**, **`rest_client/`** — federation and
   REST client
 - **`docs/`** — documentation sources
@@ -58,10 +56,7 @@ group. The root `pyproject.toml` is a virtual coordinator
 (`[tool.uv] package = false`) that defaults to installing
 just `gpf-core` + `gpf-web`. The `federation/` and
 `rest_client/` extensions are workspace members but
-optional; the heavy storage backends (`impala_storage/`,
-`impala2_storage/`, `gcp_storage/`) are deliberately not
-workspace members and install standalone (see "Optional
-genotype storages" below).
+optional.
 
 `gain-core` is consumed as a wheel produced by gain's CI
 rather than as a sibling-repo path source. Build a fresh
@@ -233,11 +228,8 @@ changing any pyproject dependency, run
 `python scripts/conda_env.py` and commit the result; a core
 test fails CI when a committed file is stale.
 
-CI does not consume conda. Conda users can follow the
-uv command shapes from inside an activated `gpf` env —
-e.g. `pip install -e ./impala_storage` for the storage
-backends, or running tests/lint without the `uv run`
-prefix.
+CI does not consume conda. From an activated `gpf` conda
+environment, run tests and linters without the `uv run` prefix.
 
 ### Run tests
 
@@ -276,43 +268,6 @@ cd web_api && uv run mypy --config-file mypy.ini \
     -p pheno_browser_api -p pheno_tool_api -p query_base \
     -p query_state_save -p studies -p user_queries \
     -p users_api -p utils
-```
-
-### Optional genotype storages
-
-The optional storage backends (`gpf_impala_storage`,
-`gpf_impala2_storage`, `gpf_gcp_storage`) bring in heavy
-non-Python dependencies (Java/Hadoop, the Google Cloud
-SDKs) that aren't on PyPI as wheels. They have their own
-`pyproject.toml` files but are deliberately **not**
-workspace members of the root coordinator — installing
-all workspace members would otherwise pull these heavy
-backend deps into the lockfile for everyone. Install
-them standalone into the active venv:
-
-```bash
-uv pip install -e ./impala_storage
-uv pip install -e ./impala2_storage
-uv pip install -e ./gcp_storage
-```
-
-Conda users: use plain `pip install -e ./impala_storage`
-(etc.) from inside the activated conda env — same shape.
-
-GCP storage tests need application-default credentials for
-the `seqpipe-gcp-storage-testing` project:
-
-```bash
-gcloud config list project
-gcloud auth application-default login
-```
-
-Then, from the `gcp_storage/` directory:
-
-```bash
-uv run pytest -v gcp_storage/tests/
-uv run pytest -v ../core/tests/ \
-    --gsf gcp_storage/tests/gcp_storage.yaml
 ```
 
 ### Pre-commit lint check hook

@@ -123,7 +123,6 @@ chr2   6   .  A   C     .    .      .    GT     1/1  1/1  0/1
 
 
 @pytest.mark.no_gs_inmemory
-@pytest.mark.no_gs_impala
 @pytest.mark.parametrize(
     "query, count",
     [

@@ -75,7 +75,6 @@ def test_summary_variants_seen_in_status_single_allele(
 
 
 @pytest.mark.gs_inmemory
-@pytest.mark.gs_impala2
 @pytest.mark.parametrize("region,seen_in_status", [
     (Region("chr1", 4, 4), [
         Status.unaffected.value,

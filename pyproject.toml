@@ -21,12 +21,6 @@ dependencies = [
 package = false
 
 [tool.uv.workspace]
-# gcp_storage, impala_storage and impala2_storage have
-# their own pyproject.toml files but are deliberately not
-# workspace members — their heavy backend dependencies
-# (Google Cloud SDKs, Impala/Hadoop, openjdk) are pulled
-# in only when those packages are installed standalone
-# (`uv pip install -e ./impala_storage`).
 members = [
     "core",
     "web_api",
@@ -50,8 +44,8 @@ gpf-rest-client = { workspace = true }
 [tool.pytest.ini_options]
 # Scope: this root pyproject.toml is the configfile of every pytest run
 # whose test files have no pytest.ini of their own: docs_e2e,
-# web_api/gpf_web_tests, rest_client, impala_storage and gcp_storage.
-# The suites core, federation, impala2_storage and web_api/gpf_web carry
+# web_api/gpf_web_tests and rest_client.
+# The suites core, federation and web_api/gpf_web carry
 # their own pytest.ini and resolve their own rootdir, so they are
 # unaffected by these options.
 #

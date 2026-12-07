@@ -113,7 +113,7 @@ def test_tags_on_by_default(resources_dir: pathlib.Path) -> None:
         "input": {},
         "destination": {
             "storage_type": "schema2",
-            "hdfs": {},
+            "base_dir": "parquet",
         },
     }, True),
     ({

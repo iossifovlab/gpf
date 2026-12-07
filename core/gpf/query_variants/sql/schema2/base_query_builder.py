@@ -167,7 +167,7 @@ class Dialect:
 TableSchema = dict[str, str]
 
 # family_variant_table & summary_allele_table are mandatory
-# - no reliance on a variants table as in impala
+# - no separate variants table
 
 
 class BaseQueryBuilder(ABC):

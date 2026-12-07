@@ -316,9 +316,6 @@ def _generate_genotype_storage_fixtures(metafunc: pytest.Metafunc) -> None:
         "duckdb_s3_parquet",
         "duckdb",
         "duckdb_s3",
-        "impala",
-        "impala2",
-        "gcp",
         "parquet",
     }
     schema2_storage_types = {
@@ -327,8 +324,6 @@ def _generate_genotype_storage_fixtures(metafunc: pytest.Metafunc) -> None:
         "duckdb_s3_parquet",
         "duckdb",
         "duckdb_s3",
-        "impala2",
-        "gcp",
         "parquet",
     }
 

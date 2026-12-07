@@ -97,8 +97,6 @@ def vcf_fixture(
 
 
 @pytest.mark.gs_duckdb(reason="supported for schema2 duckdb")
-@pytest.mark.gs_impala2(reason="supported for schema2 impala")
-@pytest.mark.gs_gcp(reason="supported for gcp")
 @pytest.mark.parametrize(
     "label,frequency_bin,exists",
     [
@@ -123,8 +121,6 @@ def test_family_frequency_bin_for_vcf(
 
 
 @pytest.mark.gs_duckdb(reason="supported for schema2 duckdb")
-@pytest.mark.gs_impala2(reason="supported for schema2 impala")
-@pytest.mark.gs_gcp(reason="supported for gcp")
 @pytest.mark.parametrize(
     "label,frequency_bin,exists",
     [
@@ -150,8 +146,6 @@ def test_summary_frequency_bin_for_vcf(
 
 
 @pytest.mark.gs_duckdb(reason="supported for schema2 duckdb")
-@pytest.mark.gs_impala2(reason="supported for schema2 impala")
-@pytest.mark.gs_gcp(reason="supported for gcp")
 @pytest.mark.parametrize(
     "frequency_filter,count",
     [
@@ -232,8 +226,6 @@ def denovo_project_to_parquet(
 
 
 @pytest.mark.gs_duckdb(reason="supported for schema2 duckdb")
-@pytest.mark.gs_impala2(reason="supported for schema2 impala")
-@pytest.mark.gs_gcp(reason="supported for gcp")
 @pytest.mark.parametrize(
     "label,frequency_bin,exists",
     [

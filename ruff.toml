@@ -93,18 +93,8 @@ preview = true
 "conftest.py" = ["D"]
 # RUF067 (`non-empty-init-module`), new in ruff 0.16's preview set, wants
 # every `__init__.py` to hold nothing but docstrings and re-exports.
-# These three hold deliberate code:
-#
-#   impala_storage / impala2_storage   the `__version__` fallback that
-#                                      reads `__build__` then `_version`
-#   core/tests/small/studies           `logging.basicConfig()`, run for
-#                                      its side effect on the test package
-#
-# Scoped to the three rather than ignored globally, so a NEW `__init__.py`
-# that starts accumulating logic is still reported.
+# The studies test package deliberately configures logging at import.
 "core/tests/small/studies/__init__.py" = ["non-empty-init-module"]     # RUF067
-"impala_storage/impala_storage/__init__.py" = ["non-empty-init-module"]   # RUF067
-"impala2_storage/impala2_storage/__init__.py" = ["non-empty-init-module"] # RUF067
 # A standalone helper script run by hand against the built web UI, not a
 # package member -- nothing imports it.
 "web_ui/ppindex.py" = ["implicit-namespace-package"]  # INP001
@@ -126,9 +116,6 @@ known-first-party = [
     "gpf_web",
     "federation",
     "rest_client",
-    "gcp_storage",
-    "impala_storage",
-    "impala2_storage",
 ]
 
 [lint.mccabe]

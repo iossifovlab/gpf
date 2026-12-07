@@ -29,24 +29,6 @@ resource_schema = {
     },
 }
 
-impala_schema = {
-    "hosts": {
-        "type": "list",
-        "schema": {"type": "string"},
-    },
-    "port": {"type": "integer"},
-    "db": {"type": "string"},
-    "pool_size": {"type": "integer", "default": 1},
-}
-
-
-hdfs_schema = {
-    "host": {"type": "string"},
-    "port": {"type": "integer"},
-    "replication": {"type": "integer", "default": 1},
-    "base_dir": {"type": "string", "check_with": validate_path},
-}
-
 rsync_schema = {
     "location": {"type": "string"},
     "remote_shell": {"type": "string", "default": None, "nullable": True},

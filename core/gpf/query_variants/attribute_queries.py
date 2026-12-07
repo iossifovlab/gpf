@@ -409,7 +409,7 @@ class AttributeQueryTransformerSQLLegacy(AttributeQueryTransformerSQL):
     """
     Class for transforming attribute queries into an SQLglot expression.
 
-    Intended for use with legacy Impala schema1 storage.
+    Intended for use with the legacy DuckDB query builder.
     """
     def literal(self, values: list[Token]) -> Expression:
         assert len(values) == 1
