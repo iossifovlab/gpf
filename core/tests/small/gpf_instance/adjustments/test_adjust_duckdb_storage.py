@@ -204,20 +204,23 @@ def test_execute_raises_when_no_storage_matches(
     assert parquet.to_dict() == _duckdb_parquet_storage(tmp_path)
 
 
-def test_execute_leaves_config_unchanged_when_storage_is_not_duckdb(
+def test_cli_preserves_persisted_storages_when_storage_is_not_duckdb(
     tmp_path: pathlib.Path, write_instance: WriteInstance,
 ) -> None:
-    write_instance([_inmemory_storage()])
-    cmd = AdjustDuckDbStorageCommand(
-        str(tmp_path), "genotype_inmemory", base_dir=str(tmp_path / "new"),
-    )
+    storage = _inmemory_storage()
+    config_file = write_instance([storage])
 
     with pytest.raises(
         ValueError, match=r"^unexpected storage type: inmemory$",
     ):
-        cmd.execute()
+        cli([
+            "-i", str(config_file.parent),
+            "duckdb-storage",
+            "--storage-id", storage["id"],
+            "--base-dir", str(tmp_path / "new"),
+        ])
 
-    assert _storages(cmd)[0].to_dict() == _inmemory_storage()
+    assert _read_storages(config_file) == [storage]
 
 
 def test_execute_skips_keys_that_parquet_model_does_not_have(
