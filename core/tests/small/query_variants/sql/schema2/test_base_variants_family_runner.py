@@ -5,9 +5,11 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+import duckdb
 import pandas as pd
 import pytest
 
+from gpf.duckdb_storage.duckdb_variants import DuckDbQueryDialect
 from gpf.inmemory_storage.raw_variants import RawFamilyVariants
 from gpf.pedigrees.families_data import tag_families_data
 from gpf.pedigrees.testing import build_families_data
@@ -15,6 +17,7 @@ from gpf.query_variants.query_runners import QueryRunner
 from gpf.query_variants.sql.schema2.base_query_builder import Dialect
 from gpf.query_variants.sql.schema2.base_variants import SqlSchema2Variants
 from gpf.query_variants.sql.schema2.sql_query_builder import TagsQuery
+from gpf.variants.attributes import Status
 from gpf.variants.family_variant import FamilyVariant
 from gpf.variants.variant import SummaryVariant
 
@@ -346,23 +349,19 @@ def test_tags_query_without_tags_leaves_family_ids_unchanged(
     assert filter_kwargs[0]["family_ids"] == ["f2", "f2"]
 
 
-def test_roles_in_parent_and_child_replace_roles(
+def test_roles_in_parent_and_child_are_combined_with_and(
     variants: StubVariants,
     filter_kwargs: list[dict[str, Any]],
 ) -> None:
     run_query(
-        variants, roles_in_parent="mom", roles_in_child="prb", roles="sib")
+        variants, roles_in_parent="mom", roles_in_child="prb")
 
     assert filter_kwargs[0]["roles"] == "(mom) and (prb)"
 
 
-def test_roles_in_child_alone_replaces_roles(
-    variants: StubVariants,
-    filter_kwargs: list[dict[str, Any]],
-) -> None:
-    run_query(variants, roles_in_child="prb", roles="sib")
-
-    assert filter_kwargs[0]["roles"] == "prb"
+def test_runner_rejects_mixed_role_arguments(variants: StubVariants) -> None:
+    with pytest.raises(ValueError, match="roles cannot be combined"):
+        run_query(variants, roles_in_child="prb", roles="sib")
 
 
 def test_roles_alone_pass_unchanged(
@@ -374,15 +373,43 @@ def test_roles_alone_pass_unchanged(
     assert filter_kwargs[0]["roles"] == "sib"
 
 
-def test_affected_statuses_reach_query_but_not_filter_function(
+def test_affected_status_sql_keeps_only_rows_with_affected_carriers(
+    variants: StubVariants,
+) -> None:
+    variants.dialect = DuckDbQueryDialect()
+    runner = run_query(variants, affected_statuses="affected")
+
+    with duckdb.connect() as connection:
+        connection.execute(
+            """
+            CREATE TEMP TABLE summary_alleles(
+                bucket_index, summary_index, allele_index, summary_variant_data
+            ) AS VALUES (0, 0, 1, 'summary')
+            """,
+        )
+        connection.execute(
+            """
+            CREATE TEMP TABLE family_alleles(
+                bucket_index, summary_index, allele_index, family_index,
+                family_id, family_variant_data, allele_in_statuses
+            ) AS VALUES (0, 0, 1, 0, 'f1', 'affected carrier', ?),
+                        (0, 0, 1, 1, 'f2', 'unaffected carrier', ?)
+            """,
+            [Status.affected.value, Status.unaffected.value],
+        )
+
+        matches = connection.sql(runner.query).project("family_id").fetchall()
+
+    assert matches == [("f1",)]
+
+
+def test_affected_status_reaches_python_filter(
     variants: StubVariants,
     filter_kwargs: list[dict[str, Any]],
 ) -> None:
-    plain = run_query(variants)
-    runner = run_query(variants, affected_statuses="affected")
+    run_query(variants, affected_statuses="affected")
 
-    assert runner.query != plain.query
-    assert "affected_statuses" not in filter_kwargs[1]
+    assert filter_kwargs[0]["affected_statuses"] == "affected"
 
 
 def test_zygosity_query_study_filters_and_unknown_keyword_are_ignored(

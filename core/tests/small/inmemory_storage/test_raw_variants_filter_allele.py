@@ -144,7 +144,7 @@ def test_empty_inheritance_list_accepts_each_allele(trio: Family) -> None:
         ({"score": 0.5}, (0.0, 1.0), True),
         ({"score": 1.5}, (0.0, 1.0), False),
         ({}, (0.0, 1.0), False),
-        ({"score": None}, (None, 1.0), True),
+        ({"score": None}, (None, 1.0), False),
         ({"score": None}, (0.0, 1.0), False),
     ],
 )
@@ -350,22 +350,22 @@ def test_variant_type_acceptance_passes_a_reference_allele(
         return_reference=False, return_unknown=False) is True
 
 
-def test_variant_type_acceptance_skips_the_member_checks(
-    trio: Family,
+@pytest.mark.parametrize("member_filter", ["person_ids", "roles", "sexes"])
+def test_variant_type_rejects_allele_with_nonmatching_member_filter(
+    trio: Family, member_filter: str,
 ) -> None:
     allele = make_allele(trio)
-    roles = RecordingMatcher(result=False)
-    sexes = RecordingMatcher(result=False)
-    statuses = RecordingMatcher(result=False)
+    filters: dict[str, Any] = {
+        "person_ids": [],
+        "roles": RecordingMatcher(result=False),
+        "sexes": RecordingMatcher(result=False),
+    }
 
     result = RawFamilyVariants.filter_allele(
-        allele, variant_type=RecordingMatcher(), person_ids=[],
-        roles=roles, sexes=sexes, affected_statuses=statuses)
+        allele, variant_type=RecordingMatcher(),
+        **{member_filter: filters[member_filter]})
 
-    assert result is True
-    assert not roles.calls
-    assert not sexes.calls
-    assert not statuses.calls
+    assert result is False
 
 
 # Reference alleles

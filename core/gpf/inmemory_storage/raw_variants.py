@@ -1,8 +1,10 @@
 import abc
 import logging
+import math
 import queue
 from collections.abc import Callable, Iterator, Sequence
 from functools import reduce
+from numbers import Real
 from typing import Any, cast
 
 from gain.utils.regions import Region
@@ -24,6 +26,11 @@ from gpf.variants.variant import SummaryAllele, SummaryVariant
 
 RealAttrFilterType = list[tuple[str, tuple[float | None, float | None]]]
 logger = logging.getLogger(__name__)
+
+
+def _is_null(value: Any) -> bool:
+    """Return True for None and for a NaN number."""
+    return value is None or (isinstance(value, Real) and math.isnan(value))
 
 
 class RawVariantsQueryRunner(QueryRunner):
@@ -172,12 +179,15 @@ class RawFamilyVariants(abc.ABC):
     def filter_real_attr(
         allele: SummaryAllele,
         real_attr_filter: RealAttrFilterType, *,
-        is_frequency: bool = False,  # ruff: ignore[unused-static-method-argument]
+        is_frequency: bool = False,
     ) -> bool:
-        # pylint: disable=unused-argument
         """Return True if allele's attrs are within bounds.
 
         The bounds are specified in real_attr_filter.
+        Null values pass only frequency filters without a lower bound.
+        A NaN value counts as null. The in-memory storage reads a NaN
+        score back as None, so the schema2 storages, which keep the NaN,
+        must give the same result.
         """
         result = []
         for key, ranges in real_attr_filter:
@@ -186,13 +196,14 @@ class RawFamilyVariants(abc.ABC):
 
             val = allele.get_attribute(key)
             rmin, rmax = ranges
-            if rmin is None:
-                result.append(rmax is None or val is None or val <= rmax)
+            if _is_null(val):
+                result.append(is_frequency and rmin is None)
+            elif rmin is None:
+                result.append(rmax is None or val <= rmax)
             elif rmax is None:
-                result.append(val is not None and val >= rmin)
+                result.append(val >= rmin)
             else:
-                result.append(
-                    val is not None and (rmin <= val <= rmax))
+                result.append(rmin <= val <= rmax)
         return all(result)
 
     @staticmethod
@@ -354,12 +365,12 @@ class RawFamilyVariants(abc.ABC):
                 allele, inheritance, real_attr_filter, frequency_filter,
                 ultra_rare=ultra_rare, genes=genes, effect_types=effect_types):
             return False
-        if variant_type is not None:
-            return variant_type(allele.allele_type.value)
-
         # `allele_index == 0` is the body of `is_reference_allele`. It
         # skips one property call on the unfiltered path.
-        if (
+        if variant_type is not None:
+            if not variant_type(allele.allele_type.value):
+                return False
+        elif (
             allele.allele_index == 0
             and not return_reference
             and not return_unknown

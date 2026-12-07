@@ -599,7 +599,10 @@ class QueryTransformer(QueryTransformerProtocol):
                 for vt in kwargs["variantTypes"]
             }
 
-            if variant_types != {
+            if not variant_types:
+                # The attribute query grammar requires an expression.
+                kwargs["variantTypes"] = "substitution and not substitution"
+            elif variant_types != {
                 "small_insertion",
                 "small_deletion",
                 "substitution",
