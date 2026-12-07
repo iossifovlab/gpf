@@ -329,9 +329,13 @@ def test_legacy_unmappable_region_keeps_exact_predicate(
     assert sorted(row[1] for row in results.elements()) == positions
 
 
+class RegionPruningMismatch(AssertionError):
+    """Signal a known region-pruning failure."""
+
+
 @pytest.mark.xfail(
     strict=True,
-    raises=AssertionError,
+    raises=RegionPruningMismatch,
     reason="Region pruning drops deletions that start in an earlier bin",
 )
 def test_current_bounded_region_keeps_spanning_deletion(
@@ -358,10 +362,13 @@ def test_current_bounded_region_keeps_spanning_deletion(
     assert re.search(r"sa\.position\s*>\s*11\b", pruned_sql)
     assert re.search(r"COALESCE\(sa\.end_position, sa\.position\)\s*<\s*11\b",
                      pruned_sql)
+    spanning_deletion = ("foo", 8, 11, "AACG", "A", family_id)
     assert unpruned == Counter({
-        ("foo", 8, 11, "AACG", "A", family_id): 1,
+        spanning_deletion: 1,
         ("foo", 11, 11, "G", "T", family_id): 1,
     })
+    if pruned == unpruned - Counter({spanning_deletion: 1}):
+        raise RegionPruningMismatch(f"Pruned results omit {spanning_deletion}")
     assert pruned == unpruned
 
 
@@ -382,7 +389,7 @@ def test_current_gene_outside_requested_region_returns_no_rows(
 
 @pytest.mark.xfail(
     strict=True,
-    raises=AssertionError,
+    raises=RegionPruningMismatch,
     reason="Mixed-chromosome gene intersections still prune region bins",
 )
 def test_current_gene_intersection_keeps_only_matching_regions(
@@ -403,7 +410,8 @@ def test_current_gene_intersection_keeps_only_matching_regions(
     assert "sa.chromosome = 'foo'" in sql
     assert re.search(r"sa\.position\s*>\s*11\b", sql)
     assert "sa.chromosome = 'unknown'" not in sql
-    assert REGION_BIN_PREDICATE.search(sql) is None
+    if REGION_BIN_PREDICATE.search(sql) is not None:
+        raise RegionPruningMismatch("Mixed-chromosome query pruned region bins")
 
 
 UNKNOWN_CHROMOSOME_XFAIL = pytest.mark.xfail(
@@ -426,7 +434,7 @@ UNKNOWN_CHROMOSOME_XFAIL = pytest.mark.xfail(
         [Region("foo", 24, 25)], [24],
         marks=pytest.mark.xfail(
             strict=True,
-            raises=AssertionError,
+            raises=RegionPruningMismatch,
             reason="Regions beyond the reference end still prune region bins",
         ),
         id="past-reference-end",
@@ -450,7 +458,8 @@ def test_current_unmappable_region_keeps_exact_predicate(
             rf"\s*<\s*{region.start}\s+OR\s+sa\.position\s*>\s*{region.stop}\b",
             caplog.text,
         )
-    assert REGION_BIN_PREDICATE.search(caplog.text) is None
+    if REGION_BIN_PREDICATE.search(caplog.text) is not None:
+        raise RegionPruningMismatch("Unmappable region pruned region bins")
 
 
 @pytest.fixture(params=["inmemory", "duckdb_legacy", "duckdb_parquet"])

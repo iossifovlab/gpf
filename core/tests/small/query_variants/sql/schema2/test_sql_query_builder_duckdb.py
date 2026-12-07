@@ -215,6 +215,9 @@ def mixed_tag_study(
         trio     mom      0     0     2   1      mom
         trio     dad      0     0     1   1      dad
         trio     child    dad   mom   2   2      prb
+        trio2    mom2     0     0     2   1      mom
+        trio2    dad2     0     0     1   1      dad
+        trio2    child2   dad2  mom2  2   2      prb
         single   proband  0     0     2   2      prb
         """)
     vcf = setup_vcf(
@@ -223,9 +226,11 @@ def mixed_tag_study(
         ##fileformat=VCFv4.2
         ##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
         ##contig=<ID=chr1>
-        #CHROM POS ID REF ALT QUAL FILTER INFO FORMAT mom dad child proband
-        chr1   54  .  T   C   .    .      .    GT     0/0 0/0 0/1   0/1
-        """)
+        """
+        "        #CHROM POS ID REF ALT QUAL FILTER INFO FORMAT "
+        "mom dad child proband mom2 dad2 child2\n"
+        "        chr1 54 . T C . . . GT 0/0 0/0 0/1 0/1 0/0 0/0 0/1\n",
+    )
     return cast(GenotypeDataStudy, vcf_study(
         tmp_path, "mixed_tags", pedigree, [vcf], gpf_instance=t4c8_instance))
 

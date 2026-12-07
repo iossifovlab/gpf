@@ -9,9 +9,17 @@ from gpf.duckdb_storage.duckdb_genotype_storage import DuckDbS3Storage
 from gpf.duckdb_storage.duckdb_storage_config import DuckDbS3Conf
 
 
+@pytest.fixture(name="s3_connection_factory")
+def fixture_s3_connection_factory(
+    mocker: MockerFixture,
+) -> MagicMock:
+    return mocker.patch.object(
+        duckdb_genotype_storage, "create_memory_connection")
+
+
 @pytest.fixture(name="s3_connection")
 def fixture_s3_connection(
-    mocker: MockerFixture,
+    s3_connection_factory: MagicMock,
     monkeypatch: pytest.MonkeyPatch,
 ) -> tuple[DuckDbS3Storage, MagicMock]:
     config = DuckDbS3Conf.model_validate({
@@ -19,14 +27,24 @@ def fixture_s3_connection(
         "storage_type": "duckdb_s3",
         "bucket_url": "s3://test-bucket/studies",
         "db": "storage.duckdb",
+        "memory_limit": "1GB",
     })
     storage = DuckDbS3Storage(config)
-    connection = mocker.patch.object(
-        duckdb_genotype_storage, "create_memory_connection").return_value
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "TEST_KEY_ID")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "TEST_SECRET")
     monkeypatch.setenv("AWS_REGION", "us-east-1")
-    return storage, connection
+    return storage, s3_connection_factory.return_value
+
+
+def test_s3_start_uses_configured_memory_limit(
+    s3_connection: tuple[DuckDbS3Storage, MagicMock],
+    s3_connection_factory: MagicMock,
+) -> None:
+    storage, _ = s3_connection
+
+    storage.connect()
+
+    s3_connection_factory.assert_called_once_with(memory_limit=1_000_000_000)
 
 
 def test_s3_start_creates_secret_before_read_only_attach(
@@ -63,9 +81,13 @@ def test_s3_start_propagates_attach_failure_without_logging_secret(
     assert "TEST_SECRET" not in caplog.text
 
 
+class MissingAttachErrorLog(AssertionError):
+    """Signal the known absence of an S3 attach error log."""
+
+
 @pytest.mark.xfail(
     strict=True,
-    raises=AssertionError,
+    raises=MissingAttachErrorLog,
     reason="S3 attach failure propagates without an error log for the database",
 )
 def test_s3_start_logs_the_database_when_attach_fails(
@@ -81,6 +103,8 @@ def test_s3_start_logs_the_database_when_attach_fails(
     errors = [
         record for record in caplog.records if record.levelname == "ERROR"
     ]
+    if not errors:
+        raise MissingAttachErrorLog("S3 attach failure produced no error log")
     assert len(errors) == 1
     assert "s3://test-bucket/studies/storage.duckdb" in errors[0].getMessage()
     assert errors[0].exc_info is not None
