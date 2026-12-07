@@ -54,6 +54,7 @@ ENV UV_TOOL_DIR=/opt/uv-tools \
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv tool install "mutator @ git+https://github.com/unclebob/mutator@${MUTATOR_REV}" \
         --with-executables-from "crapper @ git+https://github.com/unclebob/crapper@${CRAPPER_REV}" \
+        --with "tree-sitter-language-pack<2" \
     && command -v mutator && command -v crapper \
     && /opt/uv-tools/mutator/bin/python -c \
         "from tree_sitter_language_pack import download; download(['python'])"
