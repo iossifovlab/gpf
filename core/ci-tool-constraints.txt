@@ -1,0 +1,3 @@
+# crapper uses the 1.x get_parser and download API to load Python grammars.
+tree-sitter==0.27.0
+tree-sitter-language-pack==1.29.0
