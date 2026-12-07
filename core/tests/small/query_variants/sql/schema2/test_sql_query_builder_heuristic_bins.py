@@ -489,8 +489,21 @@ def test_frequency_bins_of_right_bound_above_the_boundary(
 
     assert builder.calc_frequency_bins(
         frequency_filter=frequency_filter) == []
-    assert builder.calc_frequency_bins(
-        ultra_rare=True, frequency_filter=frequency_filter) == []
+
+
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError,
+    reason="A wide allele-frequency bound disables ultra-rare bin pruning",
+)
+def test_ultra_rare_frequency_bins_take_precedence_over_a_wide_bound(
+    builder: QueryBuilderBase,
+) -> None:
+    bins = builder.calc_frequency_bins(
+        ultra_rare=True,
+        frequency_filter=[("af_allele_freq", (None, 10.0))],
+    )
+
+    assert bins == ["0", "1"]
 
 
 @pytest.mark.parametrize("frequency_filter", [
