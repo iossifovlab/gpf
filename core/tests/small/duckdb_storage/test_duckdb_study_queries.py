@@ -11,6 +11,7 @@ import pytest
 from gain.genomic_resources.testing import setup_pedigree, setup_vcf
 from gain.utils.regions import Region
 
+from gpf.duckdb_storage.duckdb2_variants import DuckDb2Variants
 from gpf.duckdb_storage.duckdb_legacy_genotype_storage import (
     DuckDbLegacyStorage,
 )
@@ -361,6 +362,66 @@ def test_current_gene_outside_requested_region_returns_no_rows(
 
     assert known
     assert unknown == Counter()
+
+
+def test_current_gene_intersection_keeps_only_matching_regions(
+    binned_study: GenotypeData,
+    legacy_query: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    regions = [Region("foo", 11, 11), Region("unknown", 1, 10)]
+
+    with caplog.at_level("INFO", logger=DuckDb2Variants.__module__):
+        results = _legacy_region_results(
+            binned_study, legacy_query, regions, genes=["g1"])
+
+    sql = next(
+        message for message in caplog.messages if "VARIANTS QUERY:" in message
+    )
+    assert results
+    assert "sa.chromosome = 'foo'" in sql
+    assert re.search(r"sa\.position\s*>\s*11\b", sql)
+    assert "sa.chromosome = 'unknown'" not in sql
+    assert REGION_BIN_PREDICATE.search(sql) is None
+
+
+UNKNOWN_CHROMOSOME_XFAIL = pytest.mark.xfail(
+    strict=True,
+    raises=KeyError,
+    reason="Partition pruning raises for chromosomes absent from the genome",
+)
+
+
+@pytest.mark.parametrize(("regions", "positions"), [
+    pytest.param(
+        [Region("foo", 11, 11), Region("unknown", 1, 10)], [8, 11],
+        marks=UNKNOWN_CHROMOSOME_XFAIL, id="known-and-unknown",
+    ),
+    pytest.param(
+        [Region("unknown", 1, 10)], [],
+        marks=UNKNOWN_CHROMOSOME_XFAIL, id="unknown-only",
+    ),
+    pytest.param([Region("foo", 24, 25)], [24], id="past-reference-end"),
+])
+def test_current_unmappable_region_keeps_exact_predicate(
+    binned_study: GenotypeData,
+    legacy_query: str,
+    caplog: pytest.LogCaptureFixture,
+    regions: list[Region],
+    positions: list[int],
+) -> None:
+    with caplog.at_level("INFO", logger=DuckDb2Variants.__module__):
+        results = _legacy_region_results(binned_study, legacy_query, regions)
+
+    assert sorted(row[1] for row in results.elements()) == positions
+    for region in regions:
+        assert re.search(
+            rf"sa\.chromosome\s*=\s*'{re.escape(region.chrom)}'\s+AND"
+            rf"\s+NOT\s*\(COALESCE\(sa\.end_position, sa\.position\)"
+            rf"\s*<\s*{region.start}\s+OR\s+sa\.position\s*>\s*{region.stop}\b",
+            caplog.text,
+        )
+    assert REGION_BIN_PREDICATE.search(caplog.text) is None
 
 
 @pytest.fixture(params=["inmemory", "duckdb_legacy", "duckdb_parquet"])

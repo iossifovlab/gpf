@@ -1,10 +1,12 @@
 # pylint: disable=W0621,C0114,C0116,W0212,W0613
+from dataclasses import replace
 from typing import Any, cast
 
 import pytest
 from gain.utils.regions import Region
+from sqlglot import parse_one
 
-from gpf.duckdb_storage.duckdb2_variants import DuckDb2Variants
+from gpf.duckdb_storage.duckdb2_variants import DuckDb2Runner, DuckDb2Variants
 from gpf.genotype_storage.genotype_storage_registry import (
     GenotypeStorageRegistry,
 )
@@ -149,3 +151,64 @@ def test_family_id_with_quote_matches_no_family_rows(
             rows.extend(cursor.execute(query).fetchall())
 
     assert len(rows) == 0
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=OSError,
+    reason="Categorical family IDs bind to the summary table",
+)
+def test_family_queries_match_a_categorical_family_id(
+    t4c8_study_1: GenotypeDataStudy,
+) -> None:
+    family_id = "f1.1"
+    expected = list(t4c8_study_1.query_variants(family_ids=[family_id]))
+    assert expected
+
+    variants = list(t4c8_study_1.query_variants(
+        categorical_attr_filter=[("family_id", [family_id])],
+    ))
+
+    assert [variant.family_id for variant in variants] == [
+        variant.family_id for variant in expected
+    ]
+
+
+@pytest.mark.parametrize(("limit", "sql_limit"), [
+    (None, None), (-1, None), (0, "0"), (1, "10"), (4, "40"),
+])
+def test_family_runner_preserves_the_sql_limit_policy(
+    t4c8_study_1: GenotypeDataStudy,
+    limit: int | None,
+    sql_limit: str | None,
+) -> None:
+    variants = cast(DuckDb2Variants, t4c8_study_1.backend)
+
+    runner = variants.build_family_variants_query_runner(limit=limit)
+
+    assert isinstance(runner, DuckDb2Runner)
+    sql, = runner.query
+    clause = parse_one(sql, read="duckdb").args.get("limit")
+    assert (clause.expression.this if clause is not None else None) == sql_limit
+
+
+@pytest.mark.parametrize("table", ["family", "summary"])
+def test_family_runner_warns_when_a_variant_table_is_missing(
+    t4c8_study_1: GenotypeDataStudy,
+    table: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    backend = cast(DuckDb2Variants, t4c8_study_1.backend)
+    variants = DuckDb2Variants(
+        backend.connection_factory,
+        replace(backend.layout, **{table: None}),
+        backend.gene_models,
+        backend.reference_genome,
+    )
+
+    runner = variants.build_family_variants_query_runner(
+        tags_query=TagsQuery(selected_family_tags=["tag_trio_family"]),
+    )
+
+    assert runner is None
+    assert "no summary of family table defined" in caplog.text

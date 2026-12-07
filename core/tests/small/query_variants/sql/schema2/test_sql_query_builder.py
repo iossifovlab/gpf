@@ -114,6 +114,23 @@ def test_family_query_rejects_a_nonnumeric_real_attribute_bound(
         )
 
 
+@pytest.mark.parametrize("query_kind", ["family", "summary"])
+def test_single_query_keeps_the_requested_sql_limit(
+    sql_builder: SqlQueryBuilder,
+    query_kind: str,
+) -> None:
+    limit = 100
+    build_query = (
+        sql_builder.build_family_variants_query if query_kind == "family"
+        else sql_builder.build_summary_variants_query
+    )
+
+    sql, = build_query(limit=limit)
+
+    clause = parse_one(sql, read="duckdb").args["limit"]
+    assert clause.expression.this == str(limit)
+
+
 @pytest.fixture
 def sql_builder(
     sql_schema: Schema,

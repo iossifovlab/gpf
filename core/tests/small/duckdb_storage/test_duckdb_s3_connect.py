@@ -61,3 +61,27 @@ def test_s3_start_propagates_attach_failure_without_logging_secret(
     assert caught.value is failure
     assert "TEST_KEY_ID" not in caplog.text
     assert "TEST_SECRET" not in caplog.text
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="S3 attach failure propagates without an error log for the database",
+)
+def test_s3_start_logs_the_database_when_attach_fails(
+    s3_connection: tuple[DuckDbS3Storage, MagicMock],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    storage, connection = s3_connection
+    connection.sql.side_effect = [None, RuntimeError("attach failed")]
+
+    with pytest.raises(RuntimeError, match="attach failed"):
+        storage.connect()
+
+    errors = [
+        record for record in caplog.records if record.levelname == "ERROR"
+    ]
+    assert len(errors) == 1
+    assert "s3://test-bucket/studies/storage.duckdb" in errors[0].getMessage()
+    assert errors[0].exc_info is not None
+    assert errors[0].exc_info[0] is RuntimeError
