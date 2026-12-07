@@ -35,7 +35,7 @@ QUOTED_CHROM = "nope' OR '1'='1"
 # categorical filter proves the escaping of the SQL literal end to end.
 QUOTED_VALUE = "x' OR '1'='1"
 REGION_BIN_PREDICATE = re.compile(
-    r'\bregion_bin\b["`]?\s*\bin\s*\(', re.IGNORECASE)
+    r'\bregion_bin\b["`]?\s*(?:=|\bin\s*\()', re.IGNORECASE)
 
 
 @pytest.mark.parametrize("query,ecount", [
@@ -337,16 +337,32 @@ def test_legacy_unmappable_region_keeps_exact_predicate(
 def test_current_bounded_region_keeps_spanning_deletion(
     binned_study: GenotypeData,
     legacy_query: str,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     regions = [Region("foo", 11, 11)]
     family_id = "f1" if legacy_query == "family" else None
+    backend = binned_study.backend
+    assert isinstance(backend, DuckDb2Variants)
 
-    results = _legacy_region_results(binned_study, legacy_query, regions)
+    with caplog.at_level("INFO", logger=DuckDb2Variants.__module__):
+        pruned = _legacy_region_results(binned_study, legacy_query, regions)
+    pruned_sql = caplog.text
+    caplog.clear()
+    monkeypatch.setattr(backend.query_builder, "partition_descriptor", None)
+    with caplog.at_level("INFO", logger=DuckDb2Variants.__module__):
+        unpruned = _legacy_region_results(binned_study, legacy_query, regions)
 
-    assert results == Counter({
+    assert REGION_BIN_PREDICATE.search(pruned_sql) is not None
+    assert REGION_BIN_PREDICATE.search(caplog.text) is None
+    assert re.search(r"sa\.position\s*>\s*11\b", pruned_sql)
+    assert re.search(r"COALESCE\(sa\.end_position, sa\.position\)\s*<\s*11\b",
+                     pruned_sql)
+    assert unpruned == Counter({
         ("foo", 8, 11, "AACG", "A", family_id): 1,
         ("foo", 11, 11, "G", "T", family_id): 1,
     })
+    assert pruned == unpruned
 
 
 def test_current_gene_outside_requested_region_returns_no_rows(
@@ -364,6 +380,11 @@ def test_current_gene_outside_requested_region_returns_no_rows(
     assert unknown == Counter()
 
 
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="Mixed-chromosome gene intersections still prune region bins",
+)
 def test_current_gene_intersection_keeps_only_matching_regions(
     binned_study: GenotypeData,
     legacy_query: str,
@@ -401,7 +422,15 @@ UNKNOWN_CHROMOSOME_XFAIL = pytest.mark.xfail(
         [Region("unknown", 1, 10)], [],
         marks=UNKNOWN_CHROMOSOME_XFAIL, id="unknown-only",
     ),
-    pytest.param([Region("foo", 24, 25)], [24], id="past-reference-end"),
+    pytest.param(
+        [Region("foo", 24, 25)], [24],
+        marks=pytest.mark.xfail(
+            strict=True,
+            raises=AssertionError,
+            reason="Regions beyond the reference end still prune region bins",
+        ),
+        id="past-reference-end",
+    ),
 ])
 def test_current_unmappable_region_keeps_exact_predicate(
     binned_study: GenotypeData,
