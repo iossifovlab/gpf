@@ -36,7 +36,14 @@ ENV UV_LINK_MODE=copy \
 # environment, so the image holds one crapper.
 # `--with-executables-from` also puts the `crapper` command on PATH.
 # The layer sits before every COPY of the workspace sources, so a source
-# change keeps it cached.
+# change keeps it cached. The constraints file is the only workspace input.
+# To refresh the pins, use the same Python and install both tools at the
+# revisions below in a separate tool environment (set UV_TOOL_DIR and
+# UV_TOOL_BIN_DIR to fresh directories). Omit --constraints and pass
+# --with 'tree-sitter-language-pack<2' while these revisions are in use.
+# Run the Python grammar preload below with that environment's Python.
+# Run that environment's crapper on a Python file and check for function
+# rows before recording the resolved versions of both packages.
 # crapper downloads its tree-sitter grammar on first use, so the build
 # fetches the Python grammar here and the CI run needs no download. The
 # grammar lives in the tool environment, so its Python fetches it.
@@ -51,10 +58,11 @@ ARG CRAPPER_REV=6fd92c4c9bcc56efb64a2f8743d5a2993bcfd42d
 ARG MUTATOR_REV=a5a0cb803b66e0cdb8bf471b3b08af701d424a41
 ENV UV_TOOL_DIR=/opt/uv-tools \
     UV_TOOL_BIN_DIR=/usr/local/bin
+COPY core/ci-tool-constraints.txt /opt/ci-tool-constraints.txt
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv tool install "mutator @ git+https://github.com/unclebob/mutator@${MUTATOR_REV}" \
         --with-executables-from "crapper @ git+https://github.com/unclebob/crapper@${CRAPPER_REV}" \
-        --with "tree-sitter-language-pack<2" \
+        --constraints /opt/ci-tool-constraints.txt \
     && command -v mutator && command -v crapper \
     && /opt/uv-tools/mutator/bin/python -c \
         "from tree_sitter_language_pack import download; download(['python'])"
