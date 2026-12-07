@@ -287,10 +287,49 @@ def test_frequency_bins_of_denovo_only_inheritance(
     assert builder.calc_frequency_bins(inheritance=["denovo"]) == ["0"]
 
 
-def test_frequency_bins_of_inheritance_that_is_not_denovo_only(
-    builder: QueryBuilderBase,
+@pytest.mark.parametrize("inheritance", [
+    pytest.param(["not denovo"], id="not-denovo"),
+    pytest.param(["not mendelian"], id="not-mendelian"),
+])
+def test_frequency_bins_of_negated_inheritance_are_unrestricted(
+    builder: QueryBuilderBase, inheritance: list[str],
 ) -> None:
-    assert builder.calc_frequency_bins(inheritance=["mendelian"]) == []
+    bins = builder.calc_frequency_bins(inheritance=inheritance)
+
+    assert bins == []
+
+
+@pytest.mark.parametrize("inheritance", [
+    "mendelian",
+    pytest.param("omission", marks=pytest.mark.xfail(
+        strict=True, raises=AssertionError,
+        reason="Standalone omission prunes to bin zero",
+    )),
+    pytest.param("unknown", marks=pytest.mark.xfail(
+        strict=True, raises=AssertionError,
+        reason="Standalone unknown prunes to bin zero",
+    )),
+])
+def test_frequency_bins_of_inheritance_that_is_not_denovo_only(
+    builder: QueryBuilderBase, inheritance: str,
+) -> None:
+    bins = builder.calc_frequency_bins(inheritance=[inheritance])
+
+    assert bins == []
+
+
+@pytest.mark.parametrize("inheritance", ["mendelian", "omission", "unknown"])
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError,
+    reason="Ultra-rare queries prune bins for these inheritance filters",
+)
+def test_frequency_bins_of_ultra_rare_inheritance_that_refuses_zero(
+    builder: QueryBuilderBase, inheritance: str,
+) -> None:
+    bins = builder.calc_frequency_bins(
+        inheritance=[inheritance], ultra_rare=True)
+
+    assert bins == []
 
 
 def test_frequency_bins_denovo_only_wins_over_the_frequency_filter(
