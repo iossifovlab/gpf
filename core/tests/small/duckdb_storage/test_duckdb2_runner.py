@@ -88,15 +88,14 @@ def test_run_skips_and_does_not_count_none_values() -> None:
 
 
 @pytest.mark.parametrize("limit", [0, 1, 3])
-def test_run_limit_stops_only_after_the_whole_current_query(
+def test_run_limit_stops_within_the_current_query(
     limit: int,
 ) -> None:
     runner, result_queue = build_runner([Q3, Q2], limit=limit)
 
     runner.run()
 
-    assert drain(result_queue) == [(1, "a"), (2, "b"), (3, "c")]
-    assert runner._counter == 3
+    assert drain(result_queue) == [(1, "a"), (2, "b"), (3, "c")][:limit]
 
 
 def test_run_limit_above_first_query_runs_the_next_query() -> None:
@@ -105,8 +104,7 @@ def test_run_limit_above_first_query_runs_the_next_query() -> None:
     runner.run()
 
     assert drain(result_queue) == [
-        (1, "a"), (2, "b"), (3, "c"), (10, "j"), (20, "k")]
-    assert runner._counter == 5
+        (1, "a"), (2, "b"), (3, "c"), (10, "j")]
 
 
 def test_run_limit_is_never_reached_when_every_value_is_none() -> None:
@@ -143,7 +141,7 @@ def test_run_close_while_iterating_keeps_the_row_and_stops() -> None:
     assert runner.is_done()
 
 
-def test_run_close_at_a_none_value_lets_the_next_row_through() -> None:
+def test_run_close_at_a_none_value_stops_before_the_next_row() -> None:
     holder: list[DuckDb2Runner] = []
 
     def deserializer(record: Any) -> Any:
@@ -157,8 +155,7 @@ def test_run_close_at_a_none_value_lets_the_next_row_through() -> None:
 
     runner.run()
 
-    assert drain(result_queue) == [(1, "a"), (3, "c")]
-    assert runner._counter == 2
+    assert drain(result_queue) == [(1, "a")]
 
 
 def test_run_query_error_puts_the_exception_after_earlier_rows(
@@ -230,8 +227,8 @@ def test_second_run_does_not_reset_the_counter() -> None:
 
     runner.run()
 
-    assert drain(result_queue) == [(10, "j"), (20, "k")]
-    assert runner._counter == 4
+    assert not drain(result_queue)
+    assert runner._counter == 2
 
 
 def test_run_on_a_closed_connection_puts_a_connection_exception() -> None:

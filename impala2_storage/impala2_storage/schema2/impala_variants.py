@@ -42,6 +42,7 @@ class ImpalaVariants(SqlSchema2Variants):
         summary_allele_table: str | None,
         pedigree_table: str,
         meta_table: str,
+        *,
         gene_models: GeneModels | None = None,
     ) -> None:
         self._impala_helpers = impala_helpers
@@ -137,5 +138,7 @@ class ImpalaVariants(SqlSchema2Variants):
     def _deserialize_summary_variant(self, record: tuple) -> SummaryVariant:
         return self.deserialize_summary_variant(record[-1])
 
-    def _deserialize_family_variant(self, record: tuple) -> FamilyVariant:
+    def _deserialize_family_variant(
+        self, record: tuple,
+    ) -> FamilyVariant | None:
         return self.deserialize_family_variant(record[-2], record[-1])

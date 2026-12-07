@@ -1,9 +1,6 @@
-# pylint: skip-file
-# type: ignore
+from importlib.metadata import PackageNotFoundError, version
 
 try:
-    from .__build__ import VERSION
-    __version__ = VERSION
-except ImportError:
-    from . import _version
-    __version__ = _version.get_versions()["version"]
+    __version__ = version("gpf-impala2-storage")
+except PackageNotFoundError:
+    __version__ = "0.0.0.dev0"

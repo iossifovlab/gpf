@@ -121,7 +121,7 @@ class SqlSchema2Variants(QueryVariantsBase):
     @abc.abstractmethod
     def _deserialize_family_variant(
         self, record: Any,
-    ) -> FamilyVariant:
+    ) -> FamilyVariant | None:
         """Deserialize a family variant from SQL record."""
 
     # pylint: disable=too-many-arguments
@@ -184,6 +184,7 @@ class SqlSchema2Variants(QueryVariantsBase):
             connection_factory=self._get_connection_factory(),
             query=query,
             deserializer=self._deserialize_summary_variant)
+        runner.raw_row_limit = query_limit
 
         filter_func = RawFamilyVariants.summary_variant_filter_function(
             regions=regions,
@@ -298,6 +299,7 @@ class SqlSchema2Variants(QueryVariantsBase):
             connection_factory=self._get_connection_factory(),
             query=query,
             deserializer=deserialize_row)
+        runner.raw_row_limit = query_limit
 
         filter_func = RawFamilyVariants.family_variant_filter_function(
             regions=regions,
