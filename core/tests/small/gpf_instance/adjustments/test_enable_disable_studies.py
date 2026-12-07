@@ -1,5 +1,6 @@
 # pylint: disable=W0621,C0114,C0116,W0212,W0613
 import pathlib
+import re
 from typing import Any
 
 import pytest
@@ -286,10 +287,11 @@ def test_cli_help_lists_public_subcommands(
         cli(["--help"])
 
     assert excinfo.value.code == 0
-    assert (
-        "{id,duckdb-storage,storage,disable-studies,enable-studies}"
-        in capsys.readouterr().out
-    )
+    commands = re.search(r"\{([\w,-]+)\}", capsys.readouterr().out)
+    assert commands is not None
+    assert set(commands[1].split(",")) == {
+        "id", "duckdb-storage", "storage", "disable-studies", "enable-studies",
+    }
 
 
 def test_cli_unknown_option_exits_with_code_2() -> None:
