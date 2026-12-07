@@ -7,6 +7,10 @@
 - The import project names the inputs (`input.pedigree`, `input.denovo`),
   the work directory (`processing_config.work_dir`) and the genotype
   storage (`destination.storage_id`).
+- For an import into an existing instance, set `destination.storage_id`
+  to the ID of a configured storage with a supported import type, such as
+  `duckdb_parquet`. If the instance configuration names a retired
+  backend, configure a supported storage and use its ID before importing.
 - The de novo loader reads the columns `location` (`chrom:pos`), `variant`
   (`sub(REF->ALT)`), `familyId` and `bestState` (one row per allele, a count
   for each family member).

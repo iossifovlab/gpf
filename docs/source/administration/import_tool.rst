@@ -148,12 +148,15 @@ configuration file.
 name of a pipeline described in the gpf config (using the gpf_pipeline argument),
 path to a file describing the pipeline or an embedded annotation pipeline.
 
-*destination* describes where generated parquet files will be imported. This
-section could be the name of a storage defined in the gpf instance or an
-embedded storage config. If only *storage_type* is specified then parquet files
-will be generated for the particular storage type but will NOT be imported
-anywhere. This is useful for just generating parquet files without actually
-importing them.
+*destination* describes where the import writes the study. Use
+``destination.storage_id`` to select a storage configured in the GPF instance,
+or supply an embedded storage configuration. For example, to import into a
+configured ``duckdb_parquet`` storage, set ``storage_id`` to its configured ID.
+If an existing project targets a retired backend, configure a supported
+storage and update the project's destination before running the import.
+
+To generate parquet files without importing them into a storage, specify
+only ``storage_type`` in *destination*.
 
 
 Working with the Import Tools CLI
