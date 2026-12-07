@@ -468,6 +468,20 @@ def test_real_attr_filter(
     assert clause.sql() == expected
 
 
+def test_real_attr_conjoins_separate_attributes(
+    sql_builder: SqlQueryBuilder,
+) -> None:
+    clause = sql_builder.real_attr([
+        ("af_allele_count", (1.0, 3.0)),
+        ("af_allele_freq", (0.1, None)),
+    ])
+
+    assert clause.sql() == (
+        "(sa.af_allele_count >= 1.0 AND sa.af_allele_count <= 3.0) "
+        "AND sa.af_allele_freq >= 0.1"
+    )
+
+
 @pytest.mark.xfail(reason="SQLGlot executor does not support UNNEST")
 def test_sqlglot_nested_schema_experiments(
     sql_builder: SqlQueryBuilder,

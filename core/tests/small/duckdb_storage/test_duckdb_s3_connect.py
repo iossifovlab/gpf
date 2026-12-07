@@ -1,7 +1,6 @@
 """Tests for DuckDB connections to S3 storage."""
 from unittest.mock import MagicMock
 
-import duckdb
 import pytest
 from pytest_mock import MockerFixture
 
@@ -46,19 +45,17 @@ def fixture_s3_storage(
 
 def test_s3_start_uses_configured_memory_limit(
     s3_storage: DuckDbS3Storage,
-    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
 ) -> None:
     """Apply the configured limit to the live DuckDB connection."""
-    original_sql = duckdb.DuckDBPyConnection.sql
-
-    def sql_without_s3(
-        connection: duckdb.DuckDBPyConnection, query: str,
-    ) -> duckdb.DuckDBPyRelation | None:
-        if query.lstrip().lower().startswith(("create secret", "attach ")):
-            return None
-        return original_sql(connection, query)
-
-    monkeypatch.setattr(duckdb.DuckDBPyConnection, "sql", sql_without_s3)
+    mocker.patch.object(
+        duckdb_genotype_storage, "create_s3_secret_clause",
+        return_value="SELECT 1",
+    )
+    mocker.patch.object(
+        duckdb_genotype_storage, "create_s3_attach_db_clause",
+        return_value="SELECT 1",
+    )
 
     with s3_storage.connect() as connection:
         result = connection.execute(

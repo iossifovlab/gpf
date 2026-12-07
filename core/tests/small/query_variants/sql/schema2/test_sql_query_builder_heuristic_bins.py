@@ -362,6 +362,17 @@ def test_frequency_bins_skip_other_frequency_filters(
         ultra_rare=True, frequency_filter=frequency_filter) == ["0", "1"]
 
 
+def test_frequency_bins_ignore_parental_bounds_with_allele_frequency(
+    builder: QueryBuilderBase,
+) -> None:
+    bins = builder.calc_frequency_bins(frequency_filter=[
+        ("af_parents_freq", (10.0, None)),
+        ("af_allele_freq", (None, 1.0)),
+    ])
+
+    assert bins == ["0", "1", "2"]
+
+
 def test_frequency_bins_count_only_the_right_bound(
     builder: QueryBuilderBase,
 ) -> None:

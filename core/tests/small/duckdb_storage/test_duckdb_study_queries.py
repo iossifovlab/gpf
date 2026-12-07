@@ -409,6 +409,8 @@ def test_current_gene_intersection_keeps_only_matching_regions(
     assert results
     assert "sa.chromosome = 'foo'" in sql
     assert re.search(r"sa\.position\s*>\s*11\b", sql)
+    assert re.search(r"COALESCE\(sa\.end_position, sa\.position\)\s*<\s*11\b",
+                     sql)
     assert "sa.chromosome = 'unknown'" not in sql
     if REGION_BIN_PREDICATE.search(sql) is not None:
         raise RegionPruningMismatch("Mixed-chromosome query pruned region bins")
