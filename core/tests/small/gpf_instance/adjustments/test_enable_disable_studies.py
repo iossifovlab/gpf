@@ -279,11 +279,17 @@ def test_cli_uses_dae_db_dir_when_instance_is_missing(
     assert toml.loads(study.read_text(encoding="utf8"))["enabled"] is False
 
 
-def test_cli_help_exits_with_code_0() -> None:
+def test_cli_help_lists_public_subcommands(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     with pytest.raises(SystemExit) as excinfo:
         cli(["--help"])
 
     assert excinfo.value.code == 0
+    assert (
+        "{id,duckdb-storage,storage,disable-studies,enable-studies}"
+        in capsys.readouterr().out
+    )
 
 
 def test_cli_unknown_option_exits_with_code_2() -> None:
