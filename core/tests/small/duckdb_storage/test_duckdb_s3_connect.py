@@ -1,6 +1,7 @@
-# pylint: disable=C0114,C0116
+"""Tests for DuckDB connections to S3 storage."""
 from unittest.mock import MagicMock
 
+import duckdb
 import pytest
 from pytest_mock import MockerFixture
 
@@ -20,8 +21,16 @@ def fixture_s3_connection_factory(
 @pytest.fixture(name="s3_connection")
 def fixture_s3_connection(
     s3_connection_factory: MagicMock,
-    monkeypatch: pytest.MonkeyPatch,
+    s3_storage: DuckDbS3Storage,
 ) -> tuple[DuckDbS3Storage, MagicMock]:
+    return s3_storage, s3_connection_factory.return_value
+
+
+@pytest.fixture(name="s3_storage")
+def fixture_s3_storage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> DuckDbS3Storage:
+    """Configure S3 storage with test credentials and a 1 GB limit."""
     config = DuckDbS3Conf.model_validate({
         "id": "test_storage",
         "storage_type": "duckdb_s3",
@@ -29,27 +38,39 @@ def fixture_s3_connection(
         "db": "storage.duckdb",
         "memory_limit": "1GB",
     })
-    storage = DuckDbS3Storage(config)
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "TEST_KEY_ID")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "TEST_SECRET")
     monkeypatch.setenv("AWS_REGION", "us-east-1")
-    return storage, s3_connection_factory.return_value
+    return DuckDbS3Storage(config)
 
 
 def test_s3_start_uses_configured_memory_limit(
-    s3_connection: tuple[DuckDbS3Storage, MagicMock],
-    s3_connection_factory: MagicMock,
+    s3_storage: DuckDbS3Storage,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    storage, _ = s3_connection
+    """Apply the configured limit to the live DuckDB connection."""
+    original_sql = duckdb.DuckDBPyConnection.sql
 
-    storage.connect()
+    def sql_without_s3(
+        connection: duckdb.DuckDBPyConnection, query: str,
+    ) -> duckdb.DuckDBPyRelation | None:
+        if query.lstrip().lower().startswith(("create secret", "attach ")):
+            return None
+        return original_sql(connection, query)
 
-    s3_connection_factory.assert_called_once_with(memory_limit=1_000_000_000)
+    monkeypatch.setattr(duckdb.DuckDBPyConnection, "sql", sql_without_s3)
+
+    with s3_storage.connect() as connection:
+        result = connection.execute(
+            "SELECT current_setting('memory_limit')").fetchone()
+
+    assert result == ("953.6 MiB",)
 
 
 def test_s3_start_creates_secret_before_read_only_attach(
     s3_connection: tuple[DuckDbS3Storage, MagicMock],
 ) -> None:
+    """Set up the S3 secret before attaching the read-only database."""
     storage, connection = s3_connection
 
     result = storage.connect()
@@ -69,6 +90,7 @@ def test_s3_start_propagates_attach_failure_without_logging_secret(
     s3_connection: tuple[DuckDbS3Storage, MagicMock],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """Propagate the attach error without exposing credentials."""
     storage, connection = s3_connection
     failure = RuntimeError("attach failed")
     connection.sql.side_effect = [None, failure]
@@ -94,6 +116,7 @@ def test_s3_start_logs_the_database_when_attach_fails(
     s3_connection: tuple[DuckDbS3Storage, MagicMock],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """Include the database path in the attach error log."""
     storage, connection = s3_connection
     connection.sql.side_effect = [None, RuntimeError("attach failed")]
 
