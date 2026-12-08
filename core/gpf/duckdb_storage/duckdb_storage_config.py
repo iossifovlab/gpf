@@ -42,7 +42,7 @@ class DuckDbBaseConf(BaseModel):
 class DuckDbConf(DuckDbBaseConf):
     """`duckdb` storage configuration class."""
 
-    storage_type: Literal["duckdb"] | Literal["duckdb_legacy"]
+    storage_type: Literal["duckdb"]
     db: pathlib.Path
     read_only: bool = True
     base_dir: BaseDirPath

@@ -12,30 +12,10 @@ from sqlglot import parse_one
 from gpf.duckdb_storage.duckdb2_variants import DuckDb2Runner
 from gpf.duckdb_storage.duckdb_genotype_storage import DuckDbStorage
 from gpf.duckdb_storage.duckdb_storage_config import DuckDbConf
-from gpf.duckdb_storage.duckdb_variants import DuckDbRunner
 from gpf.genotype_storage.genotype_storage import GenotypeStorage
 from gpf.studies.study import GenotypeData
 from gpf.testing.foobar_import import foobar_gpf
 from gpf.testing.import_helpers import vcf_study
-
-
-def test_legacy_runner_stops_fetching_after_cancellation(
-    mocker: MockerFixture,
-) -> None:
-    connection = mocker.MagicMock()
-    cursor = connection.cursor.return_value.__enter__.return_value
-    cursor.fetchone.side_effect = [(1,), (2,), None]
-    cursor.execute.return_value.fetchall.return_value = [(1,), (2,)]
-
-    def cancel_after_first_row(_record: tuple[int]) -> None:
-        runner.close()
-
-    runner = DuckDbRunner(connection, "SELECT 1", cancel_after_first_row)
-
-    runner.run()
-
-    cursor.fetchone.assert_called_once_with()
-    cursor.execute.return_value.fetchall.assert_not_called()
 
 
 @pytest.fixture
@@ -171,9 +151,7 @@ def test_capped_study_summary_query_avoids_an_uncapped_scan(
     assert len(variants) == 1
     assert create_runner.call_count == 1
     runner = create_runner.spy_return
-    assert isinstance(runner, (DuckDb2Runner, DuckDbRunner))
-    queries = (
-        [runner.query] if isinstance(runner, DuckDbRunner) else runner.query
-    )
+    assert isinstance(runner, DuckDb2Runner)
+    queries = runner.query
     assert len(queries) == 1
     assert parse_one(queries[0]).args.get("limit") is not None

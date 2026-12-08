@@ -84,7 +84,6 @@ families_withdrawal_phenotypes = "gpf.tools.families_withdrawal_phenotypes:main"
 
 [project.entry-points."gpf.genotype_storage.factories"]
 inmemory = "gpf.inmemory_storage.inmemory_genotype_storage:InmemoryGenotypeStorage"
-duckdb_legacy = "gpf.duckdb_storage.duckdb_legacy_genotype_storage:DuckDbLegacyStorage"
 duckdb = "gpf.duckdb_storage.duckdb_genotype_storage:duckdb_storage_factory"
 duckdb_parquet = "gpf.duckdb_storage.duckdb_genotype_storage:duckdb_parquet_storage_factory"
 duckdb_s3_parquet = "gpf.duckdb_storage.duckdb_genotype_storage:duckdb_s3_parquet_storage_factory"
@@ -94,7 +93,6 @@ parquet = "gpf.parquet_storage.storage:ParquetGenotypeStorage"
 [project.entry-points."gpf.import_tools.storages"]
 schema2 = "gpf.schema2_storage.schema2_import_storage:Schema2ImportStorage"
 inmemory = "gpf.inmemory_storage.inmemory_import_storage:InmemoryImportStorage"
-duckdb_legacy = "gpf.duckdb_storage.duckdb_import_storage:DuckDbLegacyImportStorage"
 duckdb = "gpf.duckdb_storage.duckdb_import_storage:DuckDbImportStorage"
 duckdb_parquet = "gpf.duckdb_storage.duckdb_import_storage:DuckDbParquetImportStorage"
 duckdb_s3_parquet = "gpf.duckdb_storage.duckdb_import_storage:DuckDbS3ParquetImportStorage"

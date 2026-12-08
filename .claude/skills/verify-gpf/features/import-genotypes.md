@@ -9,8 +9,9 @@
   storage (`destination.storage_id`).
 - For an import into an existing instance, set `destination.storage_id`
   to the ID of a configured storage with a supported import type, such as
-  `duckdb_parquet`. If the instance configuration names a retired
-  backend, configure a supported storage and use its ID before importing.
+  `duckdb_parquet`. Both storage factories reject `duckdb_legacy` and name
+  `duckdb` and `duckdb_parquet` as replacements. Configure a supported
+  storage and set `destination.storage_id` to its ID before importing.
 - The de novo loader reads the columns `location` (`chrom:pos`), `variant`
   (`sub(REF->ALT)`), `familyId` and `bestState` (one row per allele, a count
   for each family member).

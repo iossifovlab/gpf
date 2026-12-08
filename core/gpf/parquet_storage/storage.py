@@ -15,7 +15,7 @@ from gain.utils.regions import Region
 
 from gpf.configuration.utils import validate_path
 from gpf.duckdb_storage.duckdb_import_storage import (
-    DuckDbLegacyImportStorage,
+    AbstractDuckDbImportStorage,
 )
 from gpf.genotype_storage.genotype_storage import GenotypeStorage
 from gpf.import_tools.import_tools import ImportProject
@@ -305,7 +305,7 @@ class ParquetImportStorage(Schema2ImportStorage):
             )
             graph.create_task(
                 "Creating a study config",
-                DuckDbLegacyImportStorage.do_study_config,
+                AbstractDuckDbImportStorage.do_study_config,
                 args=[project, import_task], deps=[import_task],
             )
         return graph

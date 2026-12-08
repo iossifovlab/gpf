@@ -33,6 +33,7 @@ from gpf.genotype_storage.genotype_storage import GenotypeStorage
 from gpf.genotype_storage.genotype_storage_registry import (
     GenotypeStorageRegistry,
 )
+from gpf.genotype_storage.retired_storage import check_retired_storage_type
 from gpf.gpf_instance import GPFInstance
 from gpf.import_tools.import_config import (
     embedded_input_schema,
@@ -886,6 +887,7 @@ def _load_import_storage_factory_plugins() -> None:
 def get_import_storage_factory(
         storage_type: str) -> Callable[[], ImportStorage]:
     """Find and return a factory function for creation of a storage type."""
+    check_retired_storage_type(storage_type)
     _load_import_storage_factory_plugins()
     if storage_type not in _REGISTERED_IMPORT_STORAGE_FACTORIES:
         raise ValueError(f"unsupported import storage type: {storage_type}")

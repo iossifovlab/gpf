@@ -6,6 +6,7 @@ from contextlib import closing
 from typing import Any
 
 from gpf.genotype_storage.genotype_storage import GenotypeStorage
+from gpf.genotype_storage.retired_storage import check_retired_storage_type
 from gpf.query_variants.query_runners import QueryResult, QueryRunner
 from gpf.variants.family_variant import FamilyVariant
 from gpf.variants.variant import SummaryVariant
@@ -36,6 +37,7 @@ def get_genotype_storage_factory(
     :raises ValueError: when can't find a genotype storage factory for the
         specified storage type.
     """
+    check_retired_storage_type(storage_type)
     _load_genotype_storage_factory_plugins()
     if storage_type not in _REGISTERED_GENOTYPE_STORAGE_FACTORIES:
         raise ValueError(f"unsupported storage type: {storage_type}")

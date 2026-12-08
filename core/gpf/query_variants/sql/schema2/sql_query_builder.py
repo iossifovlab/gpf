@@ -30,13 +30,21 @@ from gpf.query_variants.attribute_queries import (
     transform_attribute_query_to_function,
     transform_attribute_query_to_sql_expression,
 )
-from gpf.query_variants.sql.schema2.base_query_builder import (
-    check_range_bound,
-)
 from gpf.variants.attributes import Inheritance, Role, Sex, Status, Zygosity
 from gpf.variants.core import Allele
 
 logger = logging.getLogger(__name__)
+
+
+def _check_range_bound(bound: object) -> None:
+    """Raise ValueError if a range bound is neither numeric nor None."""
+    if bound is None:
+        return
+    if isinstance(bound, bool) or not isinstance(bound, (int, float)):
+        # Report invalid filter inputs consistently as ValueError.
+        raise ValueError(  # ruff: ignore[type-check-without-type-error]
+            f"invalid range bound: {bound!r}")
+
 
 _ATTR_NAME_PATTERN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
@@ -737,8 +745,8 @@ class SqlQueryBuilder(QueryBuilderBase):
         """Create real attribute condition."""
         SqlQueryBuilder._check_attr_name(attr)
         left, right = value_range
-        check_range_bound(left)
-        check_range_bound(right)
+        _check_range_bound(left)
+        _check_range_bound(right)
 
         if left is None and right is None:
             if is_frequency:

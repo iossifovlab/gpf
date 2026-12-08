@@ -13,12 +13,10 @@ from sqlglot.schema import Schema, ensure_schema
 from gpf.parquet.partition_descriptor import PartitionDescriptor
 from gpf.pedigrees.families_data import FamiliesData
 from gpf.pedigrees.loader import FamiliesLoader
-from gpf.query_variants.sql.schema2.base_query_builder import (
-    RealAttrFilterType,
-)
 from gpf.query_variants.sql.schema2.sql_query_builder import (
     Db2Layout,
     QueryBuilderBase,
+    RealAttrFilterType,
     SqlQueryBuilder,
 )
 
