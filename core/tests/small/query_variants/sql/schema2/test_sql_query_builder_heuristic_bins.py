@@ -17,7 +17,9 @@ from gpf.query_variants.sql.schema2.base_query_builder import (
     RealAttrFilterType,
 )
 from gpf.query_variants.sql.schema2.sql_query_builder import (
+    Db2Layout,
     QueryBuilderBase,
+    SqlQueryBuilder,
 )
 
 PEDIGREE = {"family_id": "str"}
@@ -124,6 +126,26 @@ def test_family_bins_of_family_ids(builder: QueryBuilderBase) -> None:
     result = builder.calc_family_bins(["f1", "f2"], None)
 
     assert sorted(result) == sorted(bins_of("f1", "f2"))
+
+
+def test_family_ids_prune_the_family_scan(families: FamiliesData) -> None:
+    builder = SqlQueryBuilder(
+        Db2Layout(
+            db=None, study="study", pedigree="pedigree_table",
+            summary="summary_table", family="family_table", meta="meta_table",
+        ),
+        schema=BINNED_SCHEMA,
+        partition_descriptor=descriptor(),
+        families=families,
+        gene_models=cast(GeneModels, object()),
+        reference_genome=cast(ReferenceGenome, object()),
+    )
+
+    queries = builder.build_family_variants_query(
+        family_ids=["f1"], return_reference=True, return_unknown=True)
+
+    assert len(queries) == 1
+    assert "WHERE fa.family_id = 'f1' AND fa.family_bin = 9" in queries[0]
 
 
 def test_family_bins_keep_the_bin_of_an_unknown_family_id(
@@ -287,26 +309,82 @@ def test_frequency_bins_of_denovo_only_inheritance(
     assert builder.calc_frequency_bins(inheritance=["denovo"]) == ["0"]
 
 
-def test_frequency_bins_of_inheritance_that_is_not_denovo_only(
-    builder: QueryBuilderBase,
+@pytest.mark.parametrize("inheritance", [
+    pytest.param(["not denovo"], id="not-denovo"),
+    pytest.param(["not mendelian"], id="not-mendelian"),
+])
+def test_frequency_bins_of_negated_inheritance_are_unrestricted(
+    builder: QueryBuilderBase, inheritance: list[str],
 ) -> None:
-    assert builder.calc_frequency_bins(inheritance=["mendelian"]) == []
+    bins = builder.calc_frequency_bins(inheritance=inheritance)
+
+    assert bins == []
 
 
+@pytest.mark.parametrize("inheritance", [
+    "mendelian",
+    pytest.param("omission", marks=pytest.mark.xfail(
+        strict=True, raises=AssertionError,
+        reason="Standalone omission prunes to bin zero",
+    )),
+    pytest.param("unknown", marks=pytest.mark.xfail(
+        strict=True, raises=AssertionError,
+        reason="Standalone unknown prunes to bin zero",
+    )),
+])
+def test_frequency_bins_of_inheritance_that_is_not_denovo_only(
+    builder: QueryBuilderBase, inheritance: str,
+) -> None:
+    bins = builder.calc_frequency_bins(inheritance=[inheritance])
+
+    assert bins == []
+
+
+@pytest.mark.parametrize("inheritance", ["mendelian", "omission", "unknown"])
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError,
+    reason="Ultra-rare queries prune bins for these inheritance filters",
+)
+def test_frequency_bins_of_ultra_rare_inheritance_that_refuses_zero(
+    builder: QueryBuilderBase, inheritance: str,
+) -> None:
+    bins = builder.calc_frequency_bins(
+        inheritance=[inheritance], ultra_rare=True)
+
+    assert bins == []
+
+
+@pytest.mark.parametrize(
+    ("roles", "inheritance", "ultra_rare", "frequency_filter"),
+    [
+        pytest.param(None, ["denovo"], True, None, id="inheritance-ultra-rare"),
+        pytest.param(
+            None, ["denovo"], None, [("af_allele_freq", (None, 10.0))],
+            id="inheritance-wide-frequency-bound",
+        ),
+        pytest.param(
+            None, ["denovo"], True, [("af_allele_freq", (None, 50.0))],
+            id="inheritance-combined",
+        ),
+        pytest.param(
+            "prb and not mom and not dad", None, True,
+            [("af_allele_freq", (None, 50.0))], id="roles-combined",
+        ),
+    ],
+)
 def test_frequency_bins_denovo_only_wins_over_the_frequency_filter(
     builder: QueryBuilderBase,
+    roles: str | None,
+    inheritance: list[str] | None,
+    ultra_rare: bool | None,
+    frequency_filter: RealAttrFilterType | None,
 ) -> None:
-    frequency_filter: RealAttrFilterType = [
-        ("af_allele_freq", (None, 50.0))]
+    bins = builder.calc_frequency_bins(
+        roles=roles, inheritance=inheritance, ultra_rare=ultra_rare,
+        frequency_filter=frequency_filter,
+    )
 
-    assert builder.calc_frequency_bins(
-        roles="prb and not mom and not dad",
-        ultra_rare=True,
-        frequency_filter=frequency_filter) == ["0"]
-    assert builder.calc_frequency_bins(
-        inheritance=["denovo"],
-        ultra_rare=True,
-        frequency_filter=frequency_filter) == ["0"]
+    assert bins == ["0"]
 
 
 def test_frequency_bins_without_ultra_rare_and_frequency_filter(
@@ -318,6 +396,15 @@ def test_frequency_bins_without_ultra_rare_and_frequency_filter(
 
 def test_frequency_bins_of_ultra_rare(builder: QueryBuilderBase) -> None:
     assert builder.calc_frequency_bins(ultra_rare=True) == ["0", "1"]
+
+
+def test_frequency_bins_of_ultra_rare_with_not_denovo(
+    builder: QueryBuilderBase,
+) -> None:
+    bins = builder.calc_frequency_bins(
+        inheritance=["not denovo"], ultra_rare=True)
+
+    assert bins == ["0", "1"]
 
 
 def test_frequency_bins_of_rare_frequency_filter(
@@ -362,6 +449,17 @@ def test_frequency_bins_skip_other_frequency_filters(
         ultra_rare=True, frequency_filter=frequency_filter) == ["0", "1"]
 
 
+def test_frequency_bins_ignore_parental_bounds_with_allele_frequency(
+    builder: QueryBuilderBase,
+) -> None:
+    bins = builder.calc_frequency_bins(frequency_filter=[
+        ("af_parents_freq", (10.0, None)),
+        ("af_allele_freq", (None, 1.0)),
+    ])
+
+    assert bins == ["0", "1", "2"]
+
+
 def test_frequency_bins_count_only_the_right_bound(
     builder: QueryBuilderBase,
 ) -> None:
@@ -391,8 +489,21 @@ def test_frequency_bins_of_right_bound_above_the_boundary(
 
     assert builder.calc_frequency_bins(
         frequency_filter=frequency_filter) == []
-    assert builder.calc_frequency_bins(
-        ultra_rare=True, frequency_filter=frequency_filter) == []
+
+
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError,
+    reason="A wide allele-frequency bound disables ultra-rare bin pruning",
+)
+def test_ultra_rare_frequency_bins_take_precedence_over_a_wide_bound(
+    builder: QueryBuilderBase,
+) -> None:
+    bins = builder.calc_frequency_bins(
+        ultra_rare=True,
+        frequency_filter=[("af_allele_freq", (None, 10.0))],
+    )
+
+    assert bins == ["0", "1"]
 
 
 @pytest.mark.parametrize("frequency_filter", [

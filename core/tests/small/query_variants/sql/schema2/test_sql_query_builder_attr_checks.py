@@ -25,7 +25,11 @@ BAD_BOUNDS = [
 ]
 
 
-@pytest.mark.parametrize("value_range", BAD_BOUNDS)
+@pytest.mark.parametrize("value_range", [
+    *BAD_BOUNDS,
+    pytest.param(([1], None), id="list_lower"),
+    pytest.param((None, [1]), id="list_upper"),
+])
 def test_real_attr_refuses_bound_that_is_not_a_number(
     value_range: tuple,
 ) -> None:

@@ -4,13 +4,14 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 import pytest
 from gain.genomic_resources.testing import setup_pedigree, setup_vcf
 from gain.utils.regions import Region
 
+from gpf.duckdb_storage.duckdb2_variants import DuckDb2Variants
 from gpf.duckdb_storage.duckdb_legacy_genotype_storage import (
     DuckDbLegacyStorage,
 )
@@ -34,7 +35,7 @@ QUOTED_CHROM = "nope' OR '1'='1"
 # categorical filter proves the escaping of the SQL literal end to end.
 QUOTED_VALUE = "x' OR '1'='1"
 REGION_BIN_PREDICATE = re.compile(
-    r'\bregion_bin\b["`]?\s*\bin\s*\(', re.IGNORECASE)
+    r'\bregion_bin\b["`]?\s*(?:=|\bin\s*\()', re.IGNORECASE)
 
 
 @pytest.mark.parametrize("query,ecount", [
@@ -82,12 +83,14 @@ def test_summary_queries(
     assert len(vs) == ecount
 
 
-def test_legacy_study_applies_every_categorical_attribute(
+@pytest.mark.parametrize("storage_type", ["duckdb_legacy", "duckdb"])
+def test_study_applies_every_categorical_attribute(
     tmp_path: Path, request: pytest.FixtureRequest,
+    storage_type: str,
 ) -> None:
-    storage = DuckDbLegacyStorage({
-        "id": "legacy",
-        "storage_type": "duckdb_legacy",
+    storage = get_genotype_storage_factory(storage_type)({
+        "id": "categorical",
+        "storage_type": storage_type,
         "db": "storage.db",
         "base_dir": str(tmp_path),
     })
@@ -133,6 +136,26 @@ def legacy_binned_study(
         "db": "storage.db",
         "base_dir": str(tmp_path),
     })
+    with _import_binned_study(tmp_path, storage) as study:
+        yield study, storage
+
+
+@pytest.fixture
+def binned_study(tmp_path: Path) -> Iterator[GenotypeData]:
+    storage = get_genotype_storage_factory("duckdb")({
+        "id": "duckdb",
+        "storage_type": "duckdb",
+        "db": "storage.db",
+        "base_dir": str(tmp_path),
+    })
+    with _import_binned_study(tmp_path, storage) as study:
+        yield study
+
+
+@contextmanager
+def _import_binned_study(
+    tmp_path: Path, storage: GenotypeStorage,
+) -> Iterator[GenotypeData]:
     pedigree = setup_pedigree(
         tmp_path / "input.ped",
         """
@@ -153,7 +176,7 @@ def legacy_binned_study(
         """)
     instance = foobar_gpf(tmp_path, storage)
     try:
-        study = vcf_study(
+        yield vcf_study(
             tmp_path, "region_bins", pedigree, [vcf], gpf_instance=instance,
             project_config_update={
                 "partition_description": {
@@ -161,7 +184,6 @@ def legacy_binned_study(
                 },
             },
         )
-        yield study, storage
     finally:
         instance.shutdown()
 
@@ -305,6 +327,141 @@ def test_legacy_unmappable_region_keeps_exact_predicate(
         )
     assert REGION_BIN_PREDICATE.search(caplog.text) is None
     assert sorted(row[1] for row in results.elements()) == positions
+
+
+class RegionPruningMismatch(AssertionError):
+    """Signal a known region-pruning failure."""
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=RegionPruningMismatch,
+    reason="Region pruning drops deletions that start in an earlier bin",
+)
+def test_current_bounded_region_keeps_spanning_deletion(
+    binned_study: GenotypeData,
+    legacy_query: str,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    regions = [Region("foo", 11, 11)]
+    family_id = "f1" if legacy_query == "family" else None
+    backend = binned_study.backend
+    assert isinstance(backend, DuckDb2Variants)
+
+    with caplog.at_level("INFO", logger=DuckDb2Variants.__module__):
+        pruned = _legacy_region_results(binned_study, legacy_query, regions)
+    pruned_sql = caplog.text
+    caplog.clear()
+    monkeypatch.setattr(backend.query_builder, "partition_descriptor", None)
+    with caplog.at_level("INFO", logger=DuckDb2Variants.__module__):
+        unpruned = _legacy_region_results(binned_study, legacy_query, regions)
+
+    assert REGION_BIN_PREDICATE.search(pruned_sql) is not None
+    assert REGION_BIN_PREDICATE.search(caplog.text) is None
+    assert re.search(r"sa\.position\s*>\s*11\b", pruned_sql)
+    assert re.search(r"COALESCE\(sa\.end_position, sa\.position\)\s*<\s*11\b",
+                     pruned_sql)
+    spanning_deletion = ("foo", 8, 11, "AACG", "A", family_id)
+    assert unpruned == Counter({
+        spanning_deletion: 1,
+        ("foo", 11, 11, "G", "T", family_id): 1,
+    })
+    if pruned == unpruned - Counter({spanning_deletion: 1}):
+        raise RegionPruningMismatch(f"Pruned results omit {spanning_deletion}")
+    assert pruned == unpruned
+
+
+def test_current_gene_outside_requested_region_returns_no_rows(
+    binned_study: GenotypeData,
+    legacy_query: str,
+) -> None:
+    genes = ["g1"]
+
+    known = _legacy_region_results(
+        binned_study, legacy_query, [Region("foo", 11, 11)], genes=genes)
+    unknown = _legacy_region_results(
+        binned_study, legacy_query, [Region("unknown", 1, 10)], genes=genes)
+
+    assert known
+    assert unknown == Counter()
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=RegionPruningMismatch,
+    reason="Mixed-chromosome gene intersections still prune region bins",
+)
+def test_current_gene_intersection_keeps_only_matching_regions(
+    binned_study: GenotypeData,
+    legacy_query: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    regions = [Region("foo", 11, 11), Region("unknown", 1, 10)]
+
+    with caplog.at_level("INFO", logger=DuckDb2Variants.__module__):
+        results = _legacy_region_results(
+            binned_study, legacy_query, regions, genes=["g1"])
+
+    sql = next(
+        message for message in caplog.messages if "VARIANTS QUERY:" in message
+    )
+    assert results
+    assert "sa.chromosome = 'foo'" in sql
+    assert re.search(r"sa\.position\s*>\s*11\b", sql)
+    assert re.search(r"COALESCE\(sa\.end_position, sa\.position\)\s*<\s*11\b",
+                     sql)
+    assert "sa.chromosome = 'unknown'" not in sql
+    if REGION_BIN_PREDICATE.search(sql) is not None:
+        raise RegionPruningMismatch("Mixed-chromosome query pruned region bins")
+
+
+UNKNOWN_CHROMOSOME_XFAIL = pytest.mark.xfail(
+    strict=True,
+    raises=KeyError,
+    reason="Partition pruning raises for chromosomes absent from the genome",
+)
+
+
+@pytest.mark.parametrize(("regions", "positions"), [
+    pytest.param(
+        [Region("foo", 11, 11), Region("unknown", 1, 10)], [8, 11],
+        marks=UNKNOWN_CHROMOSOME_XFAIL, id="known-and-unknown",
+    ),
+    pytest.param(
+        [Region("unknown", 1, 10)], [],
+        marks=UNKNOWN_CHROMOSOME_XFAIL, id="unknown-only",
+    ),
+    pytest.param(
+        [Region("foo", 24, 25)], [24],
+        marks=pytest.mark.xfail(
+            strict=True,
+            raises=RegionPruningMismatch,
+            reason="Regions beyond the reference end still prune region bins",
+        ),
+        id="past-reference-end",
+    ),
+])
+def test_current_unmappable_region_keeps_exact_predicate(
+    binned_study: GenotypeData,
+    legacy_query: str,
+    caplog: pytest.LogCaptureFixture,
+    regions: list[Region],
+    positions: list[int],
+) -> None:
+    with caplog.at_level("INFO", logger=DuckDb2Variants.__module__):
+        results = _legacy_region_results(binned_study, legacy_query, regions)
+
+    assert sorted(row[1] for row in results.elements()) == positions
+    for region in regions:
+        assert re.search(
+            rf"sa\.chromosome\s*=\s*'{re.escape(region.chrom)}'\s+AND"
+            rf"\s+NOT\s*\(COALESCE\(sa\.end_position, sa\.position\)"
+            rf"\s*<\s*{region.start}\s+OR\s+sa\.position\s*>\s*{region.stop}\b",
+            caplog.text,
+        )
+    if REGION_BIN_PREDICATE.search(caplog.text) is not None:
+        raise RegionPruningMismatch("Unmappable region pruned region bins")
 
 
 @pytest.fixture(params=["inmemory", "duckdb_legacy", "duckdb_parquet"])

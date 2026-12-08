@@ -105,6 +105,32 @@ def sql_schema() -> Schema:
     )
 
 
+def test_family_query_rejects_a_nonnumeric_real_attribute_bound(
+    sql_builder: SqlQueryBuilder,
+) -> None:
+    with pytest.raises(ValueError, match="bound"):
+        sql_builder.build_family_variants_query(
+            real_attr_filter=[("af_allele_freq", ("invalid", 1.0))],
+        )
+
+
+@pytest.mark.parametrize("query_kind", ["family", "summary"])
+def test_single_query_keeps_the_requested_sql_limit(
+    sql_builder: SqlQueryBuilder,
+    query_kind: str,
+) -> None:
+    limit = 100
+    build_query = (
+        sql_builder.build_family_variants_query if query_kind == "family"
+        else sql_builder.build_summary_variants_query
+    )
+
+    sql, = build_query(limit=limit)
+
+    clause = parse_one(sql, read="duckdb").args["limit"]
+    assert clause.expression.this == str(limit)
+
+
 @pytest.fixture
 def sql_builder(
     sql_schema: Schema,
@@ -200,6 +226,17 @@ def test_region_bins_condition(sql_builder: SqlQueryBuilder) -> None:
         "sa", ["'chr1_0'", "'chr1_1'"],
     )
     assert rb.sql(pretty=False) == "sa.region_bin IN ('chr1_0', 'chr1_1')"
+
+
+def test_integer_region_bins_use_numeric_literals(
+    sql_builder_with_descriptor: SqlQueryBuilder,
+) -> None:
+    sql, = sql_builder_with_descriptor.build_summary_variants_query(
+        regions=[Region("chr1", 1, 25)])
+
+    bins, = parse_one(sql, read="duckdb").find_all(exp.In)
+    assert bins.this == exp.column("region_bin", table="sa")
+    assert {literal.sql() for literal in bins.expressions} == {"0", "1", "2"}
 
 
 def test_regions_condition(sql_builder: SqlQueryBuilder) -> None:
@@ -440,6 +477,20 @@ def test_real_attr_filter(
         is_frequency=is_frequency,
     )
     assert clause.sql() == expected
+
+
+def test_real_attr_conjoins_separate_attributes(
+    sql_builder: SqlQueryBuilder,
+) -> None:
+    clause = sql_builder.real_attr([
+        ("af_allele_count", (1.0, 3.0)),
+        ("af_allele_freq", (0.1, None)),
+    ])
+
+    assert clause.sql() == (
+        "(sa.af_allele_count >= 1.0 AND sa.af_allele_count <= 3.0) "
+        "AND sa.af_allele_freq >= 0.1"
+    )
 
 
 @pytest.mark.xfail(reason="SQLGlot executor does not support UNNEST")
