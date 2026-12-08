@@ -14,9 +14,6 @@ from gain.genomic_resources.testing import (
 )
 from gain.utils import fs_utils
 
-from gpf.duckdb_storage.duckdb_legacy_genotype_storage import (
-    DuckDbLegacyStorage,
-)
 from gpf.genotype_storage.genotype_storage import GenotypeStorage
 from gpf.genotype_storage.genotype_storage_registry import (
     GenotypeStorageRegistry,
@@ -33,7 +30,6 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
         return
     storage_types = [
         "duckdb",
-        "duckdb_legacy",
         "duckdb_parquet",
     ]
     if metafunc.config.getoption("enable_s3"):
@@ -49,7 +45,7 @@ def duckdb_storage_config(
 ) -> dict:
     storage_type = duckdb_storage_type
 
-    if storage_type in {"duckdb", "duckdb_legacy"}:
+    if storage_type == "duckdb":
         storage_path = tmp_path_factory.mktemp(
             f"duckdb_storage_{storage_type}")
         return {
@@ -106,7 +102,7 @@ def duckdb_storage_fixture(
 @pytest.fixture(scope="module")
 def foobar_gpf_fixture(
     tmp_path_factory: pytest.TempPathFactory,
-    duckdb_storage_fixture: DuckDbLegacyStorage,
+    duckdb_storage_fixture: GenotypeStorage,
 ) -> Generator[tuple[Path, GPFInstance], None, None]:
     root_path = tmp_path_factory.mktemp(
         f"vcf_path_{duckdb_storage_fixture.storage_id}")

@@ -50,7 +50,7 @@ from enum import Enum
 from typing import Protocol, cast
 
 from lark import Lark, Token, Transformer, Tree
-from sqlglot import not_, parse_one
+from sqlglot import not_
 from sqlglot.expressions import (
     BitwiseAnd,
     Column,
@@ -405,30 +405,6 @@ class AttributeQueryTransformerSQL(AttributeQueryTransformer):
         return not_(values[0])
 
 
-class AttributeQueryTransformerSQLLegacy(AttributeQueryTransformerSQL):
-    """
-    Class for transforming attribute queries into an SQLglot expression.
-
-    Intended for use with the legacy DuckDB query builder.
-    """
-    def literal(self, values: list[Token]) -> Expression:
-        assert len(values) == 1
-        value_name = values[0].value.lower()
-        assert value_name in self._values, \
-            f"{value_name} not in {self._values.keys()}"
-
-        return parse_one(
-            "BITAND("
-            f"{self._column.alias_or_name}, {self._values[value_name].value!s}"
-            ") != 0",
-        )
-
-    def compound(self, values: list[Token]) -> Expression:
-        raise NotImplementedError(
-            "Compounds are not supported for legacy backends",
-        )
-
-
 class Matcher(Protocol):
     def __call__(self, a: int, b: int | None = None) -> bool:  # ruff: ignore[unused-method-argument]
         return False
@@ -512,44 +488,6 @@ def transform_attribute_query_to_sql_expression(
 
     syntax_sugar_transformer = SyntaxSugarTransformer()
     transformer = AttributeQueryTransformerSQL(
-        column, enum_type, aliases,
-        complementary_column=complementary_column,
-        complementary_type=complementary_type,
-    )
-
-    tree = syntax_sugar_transformer.transform(tree)
-    return cast(Expression, transformer.transform(tree))
-
-
-def transform_attribute_query_to_sql_expression_schema1(
-    enum_type: type[Enum],
-    query: str,
-    column: Column,
-    aliases: dict[str, str] | None = None,
-    *,
-    complementary_type: type[Enum] | None = None,
-    complementary_column: Column | None = None,
-    strip_compounds: bool = False,
-) -> Expression:
-    """
-    Transform attribute query to an SQLglot expression.
-
-    Can evaluate a query for multiple enum types.
-    Queries need to use proper enum names in order to be valid.
-    A dictionary of aliases can be provided,
-    where the keys are the original values.
-    """
-    if aliases is None:
-        aliases = {}
-
-    tree = QUERY_PARSER.parse(query)
-
-    if strip_compounds:
-        strip_transformer = CompoundStripTransformer()
-        tree = strip_transformer.transform(tree)
-
-    syntax_sugar_transformer = SyntaxSugarTransformer()
-    transformer = AttributeQueryTransformerSQLLegacy(
         column, enum_type, aliases,
         complementary_column=complementary_column,
         complementary_type=complementary_type,

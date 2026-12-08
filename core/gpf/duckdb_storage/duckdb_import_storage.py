@@ -15,9 +15,6 @@ from gpf.duckdb_storage.duckdb_genotype_storage import (
     DuckDbS3Storage,
     DuckDbStorage,
 )
-from gpf.duckdb_storage.duckdb_legacy_genotype_storage import (
-    DuckDbLegacyStorage,
-)
 from gpf.duckdb_storage.duckdb_storage_helpers import (
     create_database_connection,
     create_duckdb_tables,
@@ -132,30 +129,6 @@ class AbstractDuckDbImportStorage(Schema2ImportStorage, abc.ABC):
                 deps=[tables_task])
 
         return graph
-
-
-class DuckDbLegacyImportStorage(AbstractDuckDbImportStorage):
-    """Import logic for data in the DuckDb Schema 2 format."""
-
-    @staticmethod
-    def _do_import_dataset(
-        project: ImportProject,
-    ) -> Schema2DatasetLayout:
-        genotype_storage = project.get_genotype_storage()
-        assert isinstance(
-            genotype_storage,
-            DuckDbLegacyStorage)
-        layout = load_schema2_dataset_layout(
-            project.get_parquet_dataset_dir(),
-        )
-        work_dir = project.work_dir
-
-        return genotype_storage.import_dataset(
-            work_dir,
-            project.study_id,
-            layout,
-            project.get_partition_descriptor(),
-        )
 
 
 class DuckDbParquetImportStorage(AbstractDuckDbImportStorage):

@@ -121,9 +121,6 @@ ignore_imports =
     # Cycle: person_sets -> pedigrees -> variants -> utils -> pheno -> person_sets
     gpf.person_sets.person_sets -> gpf.pedigrees.families_data
     gpf.person_sets.person_sets -> gpf.pedigrees.family
-    # query_variants -> inmemory_storage: 1 import.
-    # Cycle: query_variants -> inmemory_storage -> query_variants
-    gpf.query_variants.sql.schema2.base_variants -> gpf.inmemory_storage.raw_variants
     # schema2_storage -> gpf_instance: 1 import.
     # Cycle: schema2_storage -> gpf_instance -> duckdb_storage -> schema2_storage
     gpf.schema2_storage.schema2_import_storage -> gpf.gpf_instance.gpf_instance

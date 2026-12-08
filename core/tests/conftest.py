@@ -132,16 +132,6 @@ def _default_genotype_storage_configs(
             "dir": f"{root_path}/genotype_filesystem_data",
         },
 
-        # Legacy DuckDb Storage
-        "duckdb_legacy": {
-            "id": "duckdb_legacy",
-            "storage_type": "duckdb_legacy",
-            "memory_limit": "125MB",
-            "db": "duckdb_storage/storage.db",
-            "base_dir": str(root_path),
-            "read_only": False,
-        },
-
         # DuckDb Parquet Storage
         "duckdb_parquet": {
             "id": "duckdb_parquet",
@@ -311,7 +301,6 @@ def _generate_genotype_storage_fixtures(metafunc: pytest.Metafunc) -> None:
 
     all_storage_types = {
         "inmemory",
-        "duckdb_legacy",
         "duckdb_parquet",
         "duckdb_s3_parquet",
         "duckdb",
@@ -319,7 +308,6 @@ def _generate_genotype_storage_fixtures(metafunc: pytest.Metafunc) -> None:
         "parquet",
     }
     schema2_storage_types = {
-        "duckdb_legacy",
         "duckdb_parquet",
         "duckdb_s3_parquet",
         "duckdb",

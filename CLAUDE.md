@@ -459,7 +459,7 @@ repo.
 2. **`gain.genomic_resources.implementations`** —
    enrichment backgrounds (gene weights, Samocha)
 3. **`gpf.genotype_storage.factories`** — inmemory,
-   duckdb (legacy, standard, parquet, S3, S3 parquet),
+   duckdb (standard, parquet, S3, S3 parquet),
    parquet
 4. **`gpf.import_tools.storages`** — import storage
    backends matching each genotype storage type
@@ -483,7 +483,7 @@ repo.
 - **`genotype_storage/`** — factory + registry for
   pluggable storage backends
 - **`duckdb_storage/`** — DuckDB genotype storage
-  (variants: legacy, standard, parquet, S3, S3 parquet)
+  (variants: standard, parquet, S3, S3 parquet)
 - **`parquet_storage/`** — Parquet-based genotype storage
 - **`inmemory_storage/`** — in-memory genotype storage
 - **`schema2_storage/`** — schema2 import storage
