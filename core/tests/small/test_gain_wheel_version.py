@@ -217,7 +217,7 @@ def test_docs_e2e_gets_the_recorded_gain_build() -> None:
 def test_fetch_and_publish_run_in_sshagent_on_master() -> None:
     publish = publish_block()
 
-    assert f"{RAW_GAIN_URL}${{gain_commit}}/scripts/$name" in publish
+    assert f"{RAW_GAIN_URL}${{gain_sha}}/scripts/$name" in publish
     assert "conda_dev_channel_publish.sh conda_dev_channel_update.sh" in (
         publish)
     assert PUBLISH_CALL in publish
@@ -231,22 +231,7 @@ def test_fetch_url_takes_the_commit_of_the_wheel() -> None:
         "gain_sha=$(bash scripts/gain_wheel_version.sh --sha dist/gain)"
         in publish
     )
-    # The short SHA resolves to a full SHA among the commits of gain
-    # master only, never to a commit of a fork. The clone is partial, so
-    # GIT_NO_LAZY_FETCH stops rev-parse from fetching a full SHA of a
-    # fork commit from GitHub.
-    assert re.search(
-        r"git clone [^\n]*--bare[^\n]*\\\n"
-        r"\s*--single-branch --branch master \\\n"
-        r"\s*https://github\.com/iossifovlab/gain\.git ",
-        publish,
-    )
-    assert re.search(
-        r"gain_commit=\$\(GIT_NO_LAZY_FETCH=1 "
-        r'git -C "\$gain_git/gain\.git" \\\n'
-        r'\s*rev-parse --verify --quiet "\$\{gain_sha\}\^\{commit\}"\)',
-        publish,
-    )
+    assert f"{RAW_GAIN_URL}${{gain_sha}}/scripts/$name" in publish
     assert f"{RAW_GAIN_URL}master" not in stage_text("Conda packages")
 
 

@@ -1384,24 +1384,15 @@ pipeline {
                                         sh '''
                                             gain_sha=$(bash scripts/gain_wheel_version.sh --sha dist/gain)
                                             gain_scripts=$(mktemp -d)
-                                            gain_git=$(mktemp -d)
-                                            trap 'rm -rf "${gain_scripts:?}" "${gain_git:?}"' EXIT
-                                            # Resolve the short SHA of the wheel to a
-                                            # full SHA among the commits of gain master
-                                            # only. raw.githubusercontent.com also
-                                            # resolves a short SHA to a commit of a fork,
-                                            # and this step runs with the deploy key.
-                                            # The clone is partial: GIT_NO_LAZY_FETCH
-                                            # stops rev-parse from fetching a full SHA
-                                            # that is not in the clone from GitHub.
-                                            git clone --quiet --bare --filter=tree:0 \
-                                                --single-branch --branch master \
-                                                https://github.com/iossifovlab/gain.git "$gain_git/gain.git"
-                                            gain_commit=$(GIT_NO_LAZY_FETCH=1 git -C "$gain_git/gain.git" \
-                                                rev-parse --verify --quiet "${gain_sha}^{commit}")
+                                            trap 'rm -rf "${gain_scripts:?}"' EXIT
+                                            # The short SHA of the wheel names the commit
+                                            # in the URL. raw.githubusercontent.com can
+                                            # also resolve a short SHA to a commit of a
+                                            # fork; that needs a forged SHA prefix, and
+                                            # the operator accepts the risk (gpf#1589).
                                             for name in conda_dev_channel_publish.sh conda_dev_channel_update.sh; do
                                                 curl -fsSL -o "$gain_scripts/$name" \
-                                                    "https://raw.githubusercontent.com/iossifovlab/gain/${gain_commit}/scripts/$name"
+                                                    "https://raw.githubusercontent.com/iossifovlab/gain/${gain_sha}/scripts/$name"
                                             done
                                             bash "$gain_scripts/conda_dev_channel_publish.sh" dist/conda/*.conda
                                         '''
