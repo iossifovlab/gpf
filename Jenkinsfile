@@ -566,18 +566,31 @@ pipeline {
                     // so the wheel lands at dist/gain/gain_core-
                     // <version>-py3-none-any.whl rather than
                     // dist/gain/dist/core/gain_core-...whl.
+                    //
+                    // The same copy takes the gain-core conda
+                    // package of that gain build, so both come from
+                    // one build. The `Conda packages` pin names that
+                    // gain-core, and the docs-e2e jobs take it from
+                    // the archived dist/gain-conda/ of this build
+                    // (gpf#1589). It stays out of dist/gain/, which
+                    // the CI images read with --find-links.
                     steps {
                         copyArtifacts(
-                            filter: 'dist/core/*.whl',
+                            filter: 'dist/core/*.whl, dist/conda/gain-core-*.conda',
                             fingerprintArtifacts: true,
                             projectName: 'iossifovlab/gain/master',
                             selector: lastSuccessful(),
-                            target: 'dist/gain',
+                            target: 'dist/gain-fetch',
                             flatten: true,
                         )
                         sh '''
-                            ls -la dist/gain/
+                            mkdir -p dist/gain dist/gain-conda
+                            mv dist/gain-fetch/*.whl dist/gain/
+                            mv dist/gain-fetch/gain-core-*.conda dist/gain-conda/
+                            rmdir dist/gain-fetch
+                            ls -la dist/gain/ dist/gain-conda/
                             test -n "$(ls dist/gain/gain_core-*.whl 2>/dev/null)"
+                            test -n "$(ls dist/gain-conda/gain-core-*.conda 2>/dev/null)"
                         '''
                     }
                 }
@@ -1252,6 +1265,25 @@ pipeline {
                 stage('Conda packages') {
                     when { not { environment name: 'DOCS_ONLY', value: 'true' } }
                     steps {
+                        // On master, pin the gain-core that this build
+                        // tested: the version of the wheel in
+                        // dist/gain/ (gpf#1589, workspace ADR 0002). The
+                        // recipes of core, federation and web_api read
+                        // GAIN_CORE_SPEC. A branch build keeps it empty,
+                        // so its packages accept any gain-core. On
+                        // master, a failed version read fails the build:
+                        // a package without the pin must not go out.
+                        script {
+                            env.GAIN_CORE_SPEC = ''
+                            if (env.BRANCH_NAME == 'master') {
+                                String gainVersion = sh(
+                                    script: 'bash scripts/gain_wheel_version.sh dist/gain',
+                                    returnStdout: true,
+                                ).trim()
+                                env.GAIN_CORE_SPEC = "==${gainVersion}"
+                            }
+                            echo "GAIN_CORE_SPEC=${env.GAIN_CORE_SPEC}"
+                        }
                         sh '''
                             # Derive the hatch-vcs PEP 440 version from any wheel name;
                             # pass it to rattler-build via env so the conda package
@@ -1321,6 +1353,7 @@ pipeline {
                                     -v $PWD:/workspace \
                                     -w /workspace \
                                     -e VCS_VERSION="$VCS_VERSION" \
+                                    -e GAIN_CORE_SPEC="$GAIN_CORE_SPEC" \
                                     gpf-conda-builder-ci:${CI_TAG} \
                                     rattler-build build \
                                         --recipe $proj/conda-recipe/recipe.yaml \
@@ -1334,6 +1367,39 @@ pipeline {
                                 cp conda/$proj/noarch/*.conda dist/conda/
                             done
                         '''
+                        // On master, publish the gpf packages to the dev
+                        // conda channel (gpf#1589). gain owns the rules of
+                        // the channel: the build fetches the two channel
+                        // scripts of gain at the commit of the tested
+                        // gain-core, and gpf keeps no copy. A failed fetch
+                        // or publish makes the build UNSTABLE, as in gain.
+                        script {
+                            if (env.BRANCH_NAME == 'master') {
+                                catchError(
+                                    buildResult: 'UNSTABLE',
+                                    stageResult: 'UNSTABLE',
+                                    message: 'dev conda channel publish failed',
+                                ) {
+                                    sshagent(credentials: ['wheels-seqpipe-ssh-key']) {
+                                        sh '''
+                                            gain_sha=$(bash scripts/gain_wheel_version.sh --sha dist/gain)
+                                            gain_scripts=$(mktemp -d)
+                                            trap 'rm -rf "${gain_scripts:?}"' EXIT
+                                            # The short SHA of the wheel names the commit
+                                            # in the URL. raw.githubusercontent.com can
+                                            # also resolve a short SHA to a commit of a
+                                            # fork; that needs a forged SHA prefix, and
+                                            # the operator accepts the risk (gpf#1589).
+                                            for name in conda_dev_channel_publish.sh conda_dev_channel_update.sh; do
+                                                curl -fsSL -o "$gain_scripts/$name" \
+                                                    "https://raw.githubusercontent.com/iossifovlab/gain/${gain_sha}/scripts/$name"
+                                            done
+                                            bash "$gain_scripts/conda_dev_channel_publish.sh" dist/conda/*.conda
+                                        '''
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -1904,7 +1970,7 @@ print('gpf-web prefix settings OK')"
                 // the file findable even if the build record itself
                 // rotates out, mirroring the gain wheel pattern.
                 archiveArtifacts(
-                    artifacts: 'dist/**/*.whl, dist/**/*.tar.gz, dist/web_ui/gpfjs-spa.tar.gz, dist/conda/*.conda, dist/base-images.lock',
+                    artifacts: 'dist/**/*.whl, dist/**/*.tar.gz, dist/web_ui/gpfjs-spa.tar.gz, dist/conda/*.conda, dist/base-images.lock, dist/gain-conda/*.conda',
                     allowEmptyArchive: true,
                     fingerprint: true,
                 )

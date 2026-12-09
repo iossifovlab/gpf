@@ -107,6 +107,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # scripts/gain_core_conda_probe.sh and hard-fails when it is missing.
 # tests/small/test_gain_core_pin_freshness.py runs
 # scripts/gain_core_pin_freshness.sh and hard-fails when it is missing.
+# tests/small/test_gain_wheel_version.py runs
+# scripts/gain_wheel_version.sh and hard-fails when it is missing.
 # tests/small/test_mypy_guides_match_jenkinsfile.py holds the mypy
 # commands in CLAUDE.md and README.md to the mypyTarget values in the
 # Jenkinsfile and hard-fails when any of the three files is missing.
@@ -114,11 +116,15 @@ COPY environment.yml dev-environment.yml ./
 COPY scripts/conda_env.py ./scripts/
 COPY scripts/gain_core_conda_probe.sh ./scripts/
 COPY scripts/gain_core_pin_freshness.sh ./scripts/
+COPY scripts/gain_wheel_version.sh ./scripts/
 # The crapStep text of the core stage runs scripts/crap_report_html.py,
 # and tests/small/test_crap_report_html.py and
 # tests/small/test_crap_churn.py fail when it is missing (#1187).
 COPY scripts/crap_report_html.py ./scripts/
 COPY Jenkinsfile CLAUDE.md README.md ./
+# tests/small/test_gain_wheel_version.py guards the gain-core that the
+# docs-e2e jobs copy, and fails when these files are missing (gpf#1589).
+COPY docs_e2e/Jenkinsfile.docs-e2e docs_e2e/Jenkinsfile.docs-e2e-prewarm ./docs_e2e/
 COPY web_api/conda-recipe/recipe.yaml ./web_api/conda-recipe/
 COPY federation/conda-recipe/recipe.yaml ./federation/conda-recipe/
 COPY rest_client/conda-recipe/recipe.yaml ./rest_client/conda-recipe/

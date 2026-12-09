@@ -841,8 +841,9 @@ pipeline {
                     # Anaconda.org). Empty when the param is unset —
                     # the bundled gain is then a gain-master .dev
                     # wheel with no conda counterpart, so the recipes
-                    # render a bare `gain-core`, exactly as the
-                    # master multibranch build does.
+                    # render a bare `gain-core`. The master multibranch
+                    # build differs: it pins `gain-core ==<version>` of
+                    # the gain wheel that it tested (gpf#1589).
                     GAIN_CORE_SPEC=""
                     if [ -n "${GAIN_PIN_VERSION}" ]; then
                         GAIN_CORE_SPEC="==${GAIN_PIN_VERSION}"

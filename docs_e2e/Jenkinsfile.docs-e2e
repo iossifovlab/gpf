@@ -120,7 +120,9 @@ pipeline {
             name: 'GAIN_BUILD',
             defaultValue: '',
             description: 'gain build number to copy gain-core ' +
-                'from. Empty = use lastSuccessful() of ' +
+                'from. Empty with GAIN_PROJECT gain master = the ' +
+                'gain-core that the upstream gpf build carries in ' +
+                'dist/gain-conda/, else lastSuccessful() of ' +
                 'GAIN_PROJECT.',
         )
         string(
@@ -257,8 +259,9 @@ pipeline {
             // the suite tests THIS build's conda, not whatever is
             // published on the iossifovlab channel. gain-core is a
             // first-party dep of gpf-web that gpf does NOT build, so it
-            // is copied separately from gain master's last build
-            // (gpf#916) -- the iossifovlab channel is dropped at install
+            // is copied separately (gpf#916): from the upstream gpf
+            // build, which carries the gain-core it pins (gpf#1589),
+            // else from a gain build -- the iossifovlab channel is dropped at install
             // time, so the local channel must carry every first-party
             // package the solve needs.
             steps {
@@ -269,26 +272,40 @@ pipeline {
                                    specific(params.UPSTREAM_BUILD) :
                                    lastSuccessful()
                     copyArtifacts(
-                        filter: 'dist/conda/*.conda',
+                        filter: 'dist/conda/*.conda, dist/gain-conda/gain-core-*.conda',
                         fingerprintArtifacts: true,
                         projectName: project,
                         selector: selector,
                     )
-                    // gain-core from gain master's last build, into the same
-                    // local channel. Mirrors how gpf's own CI fetches the gain
-                    // wheel from gain/master lastSuccessful; here we take the
-                    // conda artefact gain master archives (dist/conda/*.conda).
+                    // gain-core: the gpf packages of a master build pin
+                    // the gain-core that the gpf build tested (gpf#1589).
+                    // The gpf build archives that gain-core in
+                    // dist/gain-conda/, so take it from there. A set
+                    // GAIN_BUILD or a GAIN_PROJECT other than gain master
+                    // overrides it. An older gpf build has no
+                    // dist/gain-conda/ and no pin, so lastSuccessful() of
+                    // the gain project works for it.
+                    boolean carried = sh(
+                        script: 'ls dist/gain-conda/gain-core-*.conda >/dev/null 2>&1',
+                        returnStatus: true,
+                    ) == 0
                     String gainProject = params.GAIN_PROJECT?.trim() ?:
                                          'iossifovlab/gain/master'
-                    def gainSelector = params.GAIN_BUILD?.trim() ?
-                                       specific(params.GAIN_BUILD) :
-                                       lastSuccessful()
-                    copyArtifacts(
-                        filter: 'dist/conda/gain-core-*.conda',
-                        fingerprintArtifacts: true,
-                        projectName: gainProject,
-                        selector: gainSelector,
-                    )
+                    if (carried && !params.GAIN_BUILD?.trim() &&
+                            gainProject == 'iossifovlab/gain/master') {
+                        echo 'gain-core: the one the upstream gpf build carries'
+                        sh 'mv dist/gain-conda/gain-core-*.conda dist/conda/'
+                    } else {
+                        def gainSelector = params.GAIN_BUILD?.trim() ?
+                                           specific(params.GAIN_BUILD) :
+                                           lastSuccessful()
+                        copyArtifacts(
+                            filter: 'dist/conda/gain-core-*.conda',
+                            fingerprintArtifacts: true,
+                            projectName: gainProject,
+                            selector: gainSelector,
+                        )
+                    }
                 }
                 sh '''
                     ls -la dist/conda/

@@ -335,8 +335,9 @@ def name_only_packages(root: pathlib.Path) -> frozenset[str]:
 
     Those are the workspace members and the ``OMITTED`` packages: their
     recipe rows carry a rattler-build version expression, such as
-    ``==${{ version }}`` or the ``GAIN_CORE_SPEC`` the release pipeline
-    sets, which is release machinery a pyproject cannot express.
+    ``==${{ version }}`` or the ``GAIN_CORE_SPEC`` that the release
+    pipeline and the master build set, which is build machinery a
+    pyproject cannot express.
     """
     return workspace_members(root) | frozenset(OMITTED)
 

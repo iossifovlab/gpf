@@ -118,7 +118,10 @@ pipeline {
             name: 'GAIN_BUILD',
             defaultValue: '',
             description: 'gain build number to copy gain-core ' +
-                'from. Empty = lastSuccessful() of GAIN_PROJECT.',
+                'from. Empty with GAIN_PROJECT gain master = the ' +
+                'gain-core that the upstream gpf build carries in ' +
+                'dist/gain-conda/, else lastSuccessful() of ' +
+                'GAIN_PROJECT.',
         )
         string(
             name: 'GETTING_STARTED_REF',
@@ -215,25 +218,44 @@ pipeline {
                                    specific(params.UPSTREAM_BUILD) :
                                    lastSuccessful()
                     copyArtifacts(
-                        filter: 'dist/conda/*.conda',
+                        filter: 'dist/conda/*.conda, dist/gain-conda/gain-core-*.conda',
                         fingerprintArtifacts: true,
                         projectName: params.UPSTREAM_PROJECT,
                         selector: selector,
                     )
-                    // gain-core from gain master's last build (gpf#916):
-                    // the install drops the iossifovlab channel, so the
-                    // local channel must carry gain-core. Keep this in sync
-                    // with the gpf-docs-e2e build or the prewarm seeds the
-                    // GRR cache against a different gain.
-                    def gainSelector = params.GAIN_BUILD?.trim() ?
-                                       specific(params.GAIN_BUILD) :
-                                       lastSuccessful()
-                    copyArtifacts(
-                        filter: 'dist/conda/gain-core-*.conda',
-                        fingerprintArtifacts: true,
-                        projectName: params.GAIN_PROJECT,
-                        selector: gainSelector,
-                    )
+                    // The install drops the iossifovlab channel, so the
+                    // local channel must carry gain-core (gpf#916). Keep
+                    // this in sync with the gpf-docs-e2e build or the
+                    // prewarm seeds the GRR cache against a different gain.
+                    // gain-core: the gpf packages of a master build pin
+                    // the gain-core that the gpf build tested (gpf#1589).
+                    // The gpf build archives that gain-core in
+                    // dist/gain-conda/, so take it from there. A set
+                    // GAIN_BUILD or a GAIN_PROJECT other than gain master
+                    // overrides it. An older gpf build has no
+                    // dist/gain-conda/ and no pin, so lastSuccessful() of
+                    // the gain project works for it.
+                    boolean carried = sh(
+                        script: 'ls dist/gain-conda/gain-core-*.conda >/dev/null 2>&1',
+                        returnStatus: true,
+                    ) == 0
+                    String gainProject = params.GAIN_PROJECT?.trim() ?:
+                                         'iossifovlab/gain/master'
+                    if (carried && !params.GAIN_BUILD?.trim() &&
+                            gainProject == 'iossifovlab/gain/master') {
+                        echo 'gain-core: the one the upstream gpf build carries'
+                        sh 'mv dist/gain-conda/gain-core-*.conda dist/conda/'
+                    } else {
+                        def gainSelector = params.GAIN_BUILD?.trim() ?
+                                           specific(params.GAIN_BUILD) :
+                                           lastSuccessful()
+                        copyArtifacts(
+                            filter: 'dist/conda/gain-core-*.conda',
+                            fingerprintArtifacts: true,
+                            projectName: gainProject,
+                            selector: gainSelector,
+                        )
+                    }
                 }
                 sh '''
                     ls -la dist/conda/
