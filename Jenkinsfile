@@ -566,6 +566,13 @@ pipeline {
                     // so the wheel lands at dist/gain/gain_core-
                     // <version>-py3-none-any.whl rather than
                     // dist/gain/dist/core/gain_core-...whl.
+                    //
+                    // resultVariableSuffix: 'GAIN' records the number
+                    // of the copied gain build in
+                    // COPYARTIFACT_BUILD_NUMBER_GAIN. `Trigger
+                    // docs-e2e` passes it as GAIN_BUILD, so
+                    // gpf-docs-e2e copies the gain-core that the
+                    // `Conda packages` pin names (gpf#1589).
                     steps {
                         copyArtifacts(
                             filter: 'dist/core/*.whl',
@@ -574,6 +581,7 @@ pipeline {
                             selector: lastSuccessful(),
                             target: 'dist/gain',
                             flatten: true,
+                            resultVariableSuffix: 'GAIN',
                         )
                         sh '''
                             ls -la dist/gain/
@@ -1252,6 +1260,25 @@ pipeline {
                 stage('Conda packages') {
                     when { not { environment name: 'DOCS_ONLY', value: 'true' } }
                     steps {
+                        // On master, pin the gain-core that this build
+                        // tested: the version of the wheel in
+                        // dist/gain/ (gpf#1589, workspace ADR 0002). The
+                        // recipes of core, federation and web_api read
+                        // GAIN_CORE_SPEC. A branch build keeps it empty,
+                        // so its packages accept any gain-core. On
+                        // master, a failed version read fails the build:
+                        // a package without the pin must not go out.
+                        script {
+                            env.GAIN_CORE_SPEC = ''
+                            if (env.BRANCH_NAME == 'master') {
+                                String gainVersion = sh(
+                                    script: 'bash scripts/gain_wheel_version.sh dist/gain',
+                                    returnStdout: true,
+                                ).trim()
+                                env.GAIN_CORE_SPEC = "==${gainVersion}"
+                            }
+                            echo "GAIN_CORE_SPEC=${env.GAIN_CORE_SPEC}"
+                        }
                         sh '''
                             # Derive the hatch-vcs PEP 440 version from any wheel name;
                             # pass it to rattler-build via env so the conda package
@@ -1321,6 +1348,7 @@ pipeline {
                                     -v $PWD:/workspace \
                                     -w /workspace \
                                     -e VCS_VERSION="$VCS_VERSION" \
+                                    -e GAIN_CORE_SPEC="$GAIN_CORE_SPEC" \
                                     gpf-conda-builder-ci:${CI_TAG} \
                                     rattler-build build \
                                         --recipe $proj/conda-recipe/recipe.yaml \
@@ -1334,6 +1362,34 @@ pipeline {
                                 cp conda/$proj/noarch/*.conda dist/conda/
                             done
                         '''
+                        // On master, publish the gpf packages to the dev
+                        // conda channel (gpf#1589). gain owns the rules of
+                        // the channel: the build fetches the two channel
+                        // scripts of gain at the commit of the tested
+                        // gain-core, and gpf keeps no copy. A failed fetch
+                        // or publish makes the build UNSTABLE, as in gain.
+                        script {
+                            if (env.BRANCH_NAME == 'master') {
+                                catchError(
+                                    buildResult: 'UNSTABLE',
+                                    stageResult: 'UNSTABLE',
+                                    message: 'dev conda channel publish failed',
+                                ) {
+                                    sshagent(credentials: ['wheels-seqpipe-ssh-key']) {
+                                        sh '''
+                                            gain_sha=$(bash scripts/gain_wheel_version.sh --sha dist/gain)
+                                            gain_scripts=$(mktemp -d)
+                                            trap 'rm -rf "${gain_scripts:?}"' EXIT
+                                            for name in conda_dev_channel_publish.sh conda_dev_channel_update.sh; do
+                                                curl -fsSL -o "$gain_scripts/$name" \
+                                                    "https://raw.githubusercontent.com/iossifovlab/gain/${gain_sha}/scripts/$name"
+                                            done
+                                            bash "$gain_scripts/conda_dev_channel_publish.sh" dist/conda/*.conda
+                                        '''
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -1819,6 +1875,13 @@ print('gpf-web prefix settings OK')"
                                     string(
                                         name: 'UPSTREAM_BUILD',
                                         value: env.BUILD_NUMBER,
+                                    ),
+                                    // The gain build that `Fetch gain
+                                    // wheel` copied (gpf#1589).
+                                    string(
+                                        name: 'GAIN_BUILD',
+                                        value:
+                                            env.COPYARTIFACT_BUILD_NUMBER_GAIN ?: '',
                                     ),
                                 ],
                                 wait: false,

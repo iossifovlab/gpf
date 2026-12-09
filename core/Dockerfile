@@ -107,6 +107,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # scripts/gain_core_conda_probe.sh and hard-fails when it is missing.
 # tests/small/test_gain_core_pin_freshness.py runs
 # scripts/gain_core_pin_freshness.sh and hard-fails when it is missing.
+# tests/small/test_gain_wheel_version.py runs
+# scripts/gain_wheel_version.sh and hard-fails when it is missing.
 # tests/small/test_mypy_guides_match_jenkinsfile.py holds the mypy
 # commands in CLAUDE.md and README.md to the mypyTarget values in the
 # Jenkinsfile and hard-fails when any of the three files is missing.
@@ -114,6 +116,7 @@ COPY environment.yml dev-environment.yml ./
 COPY scripts/conda_env.py ./scripts/
 COPY scripts/gain_core_conda_probe.sh ./scripts/
 COPY scripts/gain_core_pin_freshness.sh ./scripts/
+COPY scripts/gain_wheel_version.sh ./scripts/
 # The crapStep text of the core stage runs scripts/crap_report_html.py,
 # and tests/small/test_crap_report_html.py and
 # tests/small/test_crap_churn.py fail when it is missing (#1187).
