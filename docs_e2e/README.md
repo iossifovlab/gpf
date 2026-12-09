@@ -122,10 +122,12 @@ docker run --rm \
         pytest -v docs_e2e/tests/test_main_body.py::TestDenovoImport
 ```
 
-The `guide_assertions` unit tests don't need conda or wgpf:
+The unit tests of `guide_assertions` and `conda_install` don't need
+conda or wgpf:
 
 ```bash
-.venv/bin/python -m pytest docs_e2e/test_guide_assertions.py
+.venv/bin/python -m pytest docs_e2e/test_guide_assertions.py \
+    docs_e2e/test_conda_install.py
 ```
 
 These run as part of gpf-core CI (pure Python; ~0.04s).
@@ -158,6 +160,8 @@ docs_e2e/
 ├── conftest.py              # fixtures: conda_channel, gpf_env_prefix, getting_started_clone, prepared_instance, annotated_instance, phenotype_instance, preview_columns_instance, denovo_instance, wgpf_server
 ├── guide_assertions.py      # deep module — uniform failure-message helpers
 ├── test_guide_assertions.py # unit tests for the module (pure Python)
+├── conda_install.py         # classifies a failed mamba install (download vs solve)
+├── test_conda_install.py    # unit tests for the module (pure Python)
 ├── __init__.py
 └── tests/
     ├── __init__.py

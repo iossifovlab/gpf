@@ -32,6 +32,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from docs_e2e import conda_install
+
 # httpx is only needed inside the wgpf_server fixture. Importing
 # lazily there keeps the guide_assertions unit-test suite (which
 # runs as part of gpf-core CI in the regular .venv that does not
@@ -242,9 +244,10 @@ def gpf_env_prefix(
     result = _run(cmd, timeout=_INSTALL_TIMEOUT)
     if result.returncode != 0:
         pytest.fail(
-            "mamba create gpf-web failed:\n"
-            f"  stdout: {result.stdout.decode(errors='replace')[-4000:]}\n"
-            f"  stderr: {result.stderr.decode(errors='replace')[-4000:]}",
+            conda_install.install_failure_message(
+                result.stdout.decode(errors="replace"),
+                result.stderr.decode(errors="replace"),
+            ),
             pytrace=False,
         )
     return prefix
