@@ -7,7 +7,11 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
-from gain.genomic_resources.testing import setup_pedigree, setup_vcf
+from gain.genomic_resources.testing import (
+    setup_denovo,
+    setup_pedigree,
+    setup_vcf,
+)
 from gain.utils.regions import Region
 
 from gpf.duckdb_storage.duckdb2_variants import DuckDb2Variants
@@ -21,7 +25,7 @@ from gpf.inmemory_storage.inmemory_genotype_storage import (
 )
 from gpf.studies.study import GenotypeData
 from gpf.testing.foobar_import import foobar_gpf
-from gpf.testing.import_helpers import vcf_study
+from gpf.testing.import_helpers import denovo_study, vcf_study
 from gpf.variants.family_variant import FamilyVariant, SummaryVariant
 
 QUOTED_CHROM = "nope' OR '1'='1"
@@ -329,7 +333,7 @@ def test_current_unmappable_region_keeps_exact_predicate(
 
 
 @pytest.fixture(params=["inmemory", "duckdb_parquet"])
-def member_filter_storage(
+def query_storage(
     tmp_path: Path, request: pytest.FixtureRequest,
 ) -> GenotypeStorage:
     if request.param == "duckdb_parquet":
@@ -345,6 +349,54 @@ def member_filter_storage(
     })
 
 
+@pytest.fixture
+def imported_denovo_study(
+    tmp_path: Path, query_storage: GenotypeStorage,
+) -> Iterator[GenotypeData]:
+    pedigree = setup_pedigree(
+        tmp_path / "input.ped",
+        """
+        familyId personId dadId momId sex status role
+        f1       dad      0     0     1   1      dad
+        f1       mom      0     0     2   1      mom
+        f1       prb      dad   mom   2   2      prb
+        """)
+    denovo = setup_denovo(
+        tmp_path / "input.tsv",
+        """
+        chrom pos ref alt person_id
+        foo   7   A   G   prb
+        foo   11  T   A   prb
+        """)
+    instance = foobar_gpf(tmp_path, query_storage)
+    try:
+        yield denovo_study(
+            tmp_path, "denovo", pedigree, [denovo], gpf_instance=instance)
+    finally:
+        instance.shutdown()
+
+
+# DuckDB Parquet applies the shared Python summary filter after the SQL
+# frequency filter. Before the Python fix, both backends dropped these
+# null-count alleles from summary results.
+@pytest.mark.parametrize("query_name", [
+    "query_variants", "query_summary_variants",
+], ids=["family", "summary"])
+def test_ultra_rare_queries_keep_denovo_alleles(
+    imported_denovo_study: GenotypeData, query_name: str,
+) -> None:
+    query = getattr(imported_denovo_study, query_name)
+
+    alleles = [
+        (allele.chromosome, allele.position,
+         allele.reference, allele.alternative)
+        for variant in query(ultra_rare=True)
+        for allele in variant.matched_alleles
+    ]
+
+    assert sorted(alleles) == [("foo", 7, "A", "G"), ("foo", 11, "T", "A")]
+
+
 @pytest.mark.parametrize(
     "member_filter, variant_type",
     [
@@ -356,11 +408,11 @@ def member_filter_storage(
 def test_member_filter_matches_only_the_allele_carried_by_the_proband(
     tmp_path: Path,
     request: pytest.FixtureRequest,
-    member_filter_storage: GenotypeStorage,
+    query_storage: GenotypeStorage,
     member_filter: dict[str, str],
     variant_type: str | None,
 ) -> None:
-    instance = foobar_gpf(tmp_path, member_filter_storage)
+    instance = foobar_gpf(tmp_path, query_storage)
     request.addfinalizer(instance.shutdown)
     pedigree = setup_pedigree(
         tmp_path / "input.ped",

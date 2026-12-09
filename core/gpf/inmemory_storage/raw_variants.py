@@ -406,7 +406,7 @@ class RawFamilyVariants(abc.ABC):
                     allele, frequency_filter, is_frequency=True):
             return False
         if ultra_rare and not cls.filter_real_attr(
-                allele, [("af_allele_count", (0, 1))]):
+                allele, [("af_allele_count", (None, 1))], is_frequency=True):
             return False
 
         if not (genes is effect_types is None) and \
