@@ -278,7 +278,13 @@ def test_docs_e2e_takes_gain_core_from_the_gpf_build(
 
     assert f"filter: 'dist/conda/*.conda, {GAIN_CONDA}'" in copy
     assert re.search(
-        r"if \(carried && !params\.GAIN_BUILD\?\.trim\(\)\) \{\s*"
+        r"String gainProject = params\.GAIN_PROJECT\?\.trim\(\) \?:\s*"
+        r"'iossifovlab/gain/master'\n",
+        copy,
+    )
+    assert re.search(
+        r"if \(carried && !params\.GAIN_BUILD\?\.trim\(\) &&\s*"
+        r"gainProject == 'iossifovlab/gain/master'\) \{\s*"
         r"echo [^\n]*\n\s*"
         rf"sh 'mv {re.escape(GAIN_CONDA)} dist/conda/'\n\s*"
         r"\} else \{",

@@ -120,9 +120,10 @@ pipeline {
             name: 'GAIN_BUILD',
             defaultValue: '',
             description: 'gain build number to copy gain-core ' +
-                'from. Empty = the gain-core that the upstream ' +
-                'gpf build carries in dist/gain-conda/, else ' +
-                'lastSuccessful() of GAIN_PROJECT.',
+                'from. Empty with GAIN_PROJECT gain master = the ' +
+                'gain-core that the upstream gpf build carries in ' +
+                'dist/gain-conda/, else lastSuccessful() of ' +
+                'GAIN_PROJECT.',
         )
         string(
             name: 'STAGE_FILTER',
@@ -280,19 +281,21 @@ pipeline {
                     // the gain-core that the gpf build tested (gpf#1589).
                     // The gpf build archives that gain-core in
                     // dist/gain-conda/, so take it from there. A set
-                    // GAIN_BUILD overrides it. An older gpf build has no
+                    // GAIN_BUILD or a GAIN_PROJECT other than gain master
+                    // overrides it. An older gpf build has no
                     // dist/gain-conda/ and no pin, so lastSuccessful() of
                     // the gain project works for it.
                     boolean carried = sh(
                         script: 'ls dist/gain-conda/gain-core-*.conda >/dev/null 2>&1',
                         returnStatus: true,
                     ) == 0
-                    if (carried && !params.GAIN_BUILD?.trim()) {
+                    String gainProject = params.GAIN_PROJECT?.trim() ?:
+                                         'iossifovlab/gain/master'
+                    if (carried && !params.GAIN_BUILD?.trim() &&
+                            gainProject == 'iossifovlab/gain/master') {
                         echo 'gain-core: the one the upstream gpf build carries'
                         sh 'mv dist/gain-conda/gain-core-*.conda dist/conda/'
                     } else {
-                        String gainProject = params.GAIN_PROJECT?.trim() ?:
-                                             'iossifovlab/gain/master'
                         def gainSelector = params.GAIN_BUILD?.trim() ?
                                            specific(params.GAIN_BUILD) :
                                            lastSuccessful()
