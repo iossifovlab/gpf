@@ -219,7 +219,7 @@ A command for one workspace member includes its own
 `cd <member> &&`. Examples:
 
 ```bash
-cd core && uv run --no-sync pytest -v tests/small/
+cd core && uv run --no-sync pytest -v -n 5 tests/small/
 cd web_api && uv run --no-sync pytest -v -n 5 gpf_web/
 cd core && uv run --no-sync mypy gpf
 cd web_api && uv run --no-sync mypy --config-file mypy.ini \
@@ -239,6 +239,8 @@ The `-p` list is the `mypyTarget` of the `web_api` stage
 fails when a mypy command in `CLAUDE.md` or `README.md`
 differs from its `mypyTarget`.
 
+The serial core small suite uses most of the 540-second
+limit, so the gates run it with five pytest workers.
 For the full core integration suite, panel gates use five
 pytest workers within the 540-second limit. Run this command
 from the prepared worktree root:
