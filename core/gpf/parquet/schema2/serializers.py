@@ -297,7 +297,7 @@ class VariantsDataSerializer(abc.ABC):
     def serialize_summary(
         self, variant: SummaryVariant,
     ) -> bytes:
-        """Serialize a summary allele to a byte string."""
+        """Serialize a summary variant to a byte string."""
 
     @abc.abstractmethod
     def deserialize_family_record(
@@ -313,13 +313,17 @@ class VariantsDataSerializer(abc.ABC):
 
     @staticmethod
     def build_serializer(
+        *, include_reference: bool = False,
     ) -> VariantsDataSerializer:
         """Build a serializer based on the metadata."""
-        return JsonVariantsDataSerializer()
+        return JsonVariantsDataSerializer(include_reference=include_reference)
 
 
 class JsonVariantsDataSerializer(VariantsDataSerializer):
     """Serialize family and summary alleles to json."""
+
+    def __init__(self, *, include_reference: bool = False) -> None:
+        self._include_reference = include_reference
 
     def serialize_family(
         self, variant: FamilyVariant,
@@ -329,7 +333,8 @@ class JsonVariantsDataSerializer(VariantsDataSerializer):
     def serialize_summary(
         self, variant: SummaryVariant,
     ) -> bytes:
-        return json.dumps(variant.to_record(), sort_keys=True).encode()
+        return _encode_json_summary(
+            variant, include_reference=self._include_reference)
 
     def deserialize_family_record(
         self, data: bytes,
@@ -340,3 +345,30 @@ class JsonVariantsDataSerializer(VariantsDataSerializer):
         self, data: bytes,
     ) -> list[dict[str, Any]]:
         return cast(list[dict[str, Any]], json.loads(data))
+
+
+def _encode_json_summary(
+    variant: SummaryVariant, *, include_reference: bool,
+) -> bytes:
+    record = (
+        variant.to_record(include_reference=True)
+        if include_reference else variant.to_record()
+    )
+    return json.dumps(record, sort_keys=True).encode()
+
+
+def _serialize_summary_for_writer(
+    serializer: VariantsDataSerializer,
+    variant: SummaryVariant,
+    *,
+    include_reference: bool,
+) -> bytes:
+    serialize = serializer.serialize_summary
+    # Custom methods keep their one-argument contract and control their blob.
+    # A wrapper can opt in through the JSON serializer's constructor.
+    if include_reference and (
+        getattr(serialize, "__func__", None)
+        is JsonVariantsDataSerializer.serialize_summary
+    ):
+        return _encode_json_summary(variant, include_reference=True)
+    return serialize(variant)

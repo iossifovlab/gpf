@@ -867,8 +867,12 @@ class SummaryVariant:
     def transmission_type(self) -> TransmissionType:
         return self.alleles[-1].transmission_type
 
-    def to_record(self) -> list[dict[str, Any]]:
-        return [allele.to_record() for allele in self.alt_alleles]
+    def to_record(
+        self, *, include_reference: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Serialize alleles, optionally including the reference allele."""
+        alleles = self.alleles if include_reference else self.alt_alleles
+        return [allele.to_record() for allele in alleles]
 
 
 class SummaryVariantFactory:

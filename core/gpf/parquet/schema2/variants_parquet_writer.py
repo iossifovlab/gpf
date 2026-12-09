@@ -24,6 +24,7 @@ from gpf.parquet.schema2.serializers import (
     FamilyAlleleParquetSerializer,
     SummaryAlleleParquetSerializer,
     VariantsDataSerializer,
+    _serialize_summary_for_writer,
 )
 from gpf.utils.variant_utils import (
     is_all_reference_genotype,
@@ -171,7 +172,8 @@ class VariantsParquetWriter(AbstractContextManager):
         )
 
         if blob_serializer is None:
-            blob_serializer = VariantsDataSerializer.build_serializer()
+            blob_serializer = VariantsDataSerializer.build_serializer(
+                include_reference=include_reference)
         self.blob_serializer = blob_serializer
         self.summary_index = 0
         self.family_index = 0
@@ -427,12 +429,13 @@ class VariantsParquetWriter(AbstractContextManager):
                     "sj_index": sj_index,
                 }
                 summary_allele.update_attributes(extra_atts)
-        summary_blobs_json = self.blob_serializer.serialize_summary(
-            summary_variant)
-        if self.include_reference:
-            stored_alleles = summary_variant.alleles
-        else:
-            stored_alleles = summary_variant.alt_alleles
+        summary_blobs_json = _serialize_summary_for_writer(
+            self.blob_serializer, summary_variant,
+            include_reference=self.include_reference)
+        stored_alleles = (
+            summary_variant.alleles if self.include_reference
+            else summary_variant.alt_alleles
+        )
 
         for summary_allele in stored_alleles:
             seen_as_denovo = summary_allele.get_attribute("seen_as_denovo")
