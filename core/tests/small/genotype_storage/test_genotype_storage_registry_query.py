@@ -8,15 +8,19 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from gain.genomic_resources.testing import setup_denovo, setup_pedigree
 
 from gpf.genotype_storage.genotype_storage_registry import (
     GenotypeStorageRegistry,
 )
+from gpf.gpf_instance.gpf_instance import GPFInstance
 from gpf.inmemory_storage.inmemory_genotype_storage import (
     InmemoryGenotypeStorage,
 )
 from gpf.query_variants.base_query_variants import QueryVariantsBase
 from gpf.query_variants.query_runners import QueryRunner
+from gpf.testing.foobar_import import foobar_gpf
+from gpf.testing.import_helpers import denovo_study
 from gpf.variants.variant import SummaryAllele, SummaryVariant
 
 REGISTRY_LOGGER = "gpf.genotype_storage.genotype_storage_registry"
@@ -678,6 +682,64 @@ def multi_allele_variant(
                 "seen_as_denovo": denovo[index],
             }))
     return SummaryVariant(alleles)
+
+
+@pytest.fixture
+def gpf_instance(
+    tmp_path: pathlib.Path,
+    storage: InmemoryGenotypeStorage,
+) -> Iterator[GPFInstance]:
+    instance = foobar_gpf(tmp_path, storage)
+    try:
+        yield instance
+    finally:
+        instance.shutdown()
+
+
+def test_query_summary_variants_preserves_study_counts(
+    tmp_path: pathlib.Path,
+    gpf_instance: GPFInstance,
+) -> None:
+    pedigree = setup_pedigree(tmp_path / "input" / "trios.ped", """
+        familyId personId dadId momId sex status role
+        f1       m1       0     0     2   1      mom
+        f1       d1       0     0     1   1      dad
+        f1       p1       d1    m1    1   2      prb
+        f2       m2       0     0     2   1      mom
+        f2       d2       0     0     1   1      dad
+        f2       p2       d2    m2    1   2      prb
+    """)
+    first_denovos = setup_denovo(tmp_path / "input" / "s1.tsv", """
+        chrom pos ref alt person_id
+        foo   3   A   C   p1
+    """)
+    second_denovos = setup_denovo(tmp_path / "input" / "s2.tsv", """
+        chrom pos ref alt person_id
+        foo   3   A   C   p1
+        foo   3   A   C   p2
+    """)
+    denovo_study(
+        tmp_path, "s1", pedigree, [first_denovos], gpf_instance=gpf_instance)
+    denovo_study(
+        tmp_path, "s2", pedigree, [second_denovos], gpf_instance=gpf_instance)
+    first_study = gpf_instance.get_genotype_data("s1")
+    second_study = gpf_instance.get_genotype_data("s2")
+    first_variant, = first_study.query_variants(family_ids=["f1"])
+    second_variant, = second_study.query_variants(family_ids=["f1"])
+    first_allele, = first_variant.alt_alleles
+    second_allele, = second_variant.alt_alleles
+    registry = gpf_instance.genotype_storages
+    study_ids = ["s1", "s2"]
+
+    merged, = registry.query_summary_variants(study_ids, {})
+
+    assert merged.get_attribute("family_variants_count") == [3]
+    assert first_allele.get_attribute("family_variants_count") == 1
+    assert second_allele.get_attribute("family_variants_count") == 2
+
+    repeated, = registry.query_summary_variants(study_ids, {})
+
+    assert repeated.get_attribute("family_variants_count") == [3]
 
 
 @pytest.mark.parametrize("reverse", [False, True])
