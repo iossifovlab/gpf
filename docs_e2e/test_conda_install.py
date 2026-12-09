@@ -72,6 +72,42 @@ def test_finds_the_url_of_a_download_error_with_429():
     assert urls == [url]
 
 
+def test_finds_the_url_on_the_line_after_a_multi_download_failed_line():
+    stderr = (
+        "RuntimeError: Multi-download failed. Reason: Transfer finalized, "
+        "status: 503\n"
+        f"    [{FILELOCK_URL}]\n"
+    )
+
+    urls = find_download_failure("", stderr)
+
+    assert urls == [FILELOCK_URL]
+
+
+def test_finds_a_failure_in_a_multi_download_failed_line_with_no_url():
+    stderr = (
+        "RuntimeError: Multi-download failed. Reason: Transfer finalized, "
+        "status: 503\n"
+    )
+
+    urls = find_download_failure("", stderr)
+
+    assert urls != []
+
+
+def test_finds_nothing_in_a_download_error_with_403():
+    url = "https://conda.anaconda.org/conda-forge/linux-64/repodata.json"
+    stderr = (
+        "error    libmamba Download error (22) HTTP response code said "
+        f"error [{url}]\n"
+        "    The requested URL returned error: 403\n"
+    )
+
+    urls = find_download_failure("", stderr)
+
+    assert urls == []
+
+
 def test_finds_nothing_in_a_solve_failure():
     urls = find_download_failure("Looking for: ['gpf-web']\n",
                                  SOLVE_FAILURE_STDERR)

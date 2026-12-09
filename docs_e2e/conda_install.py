@@ -15,6 +15,9 @@ import re
 _MULTI_DOWNLOAD_FAILED = "Multi-download failed"
 _DOWNLOAD_ERROR = re.compile(r"download error", re.IGNORECASE)
 _URL = re.compile(r"https?://[^\s\[\]]+")
+# Stands in for the URL of a ``Multi-download failed`` line that names
+# no URL, so that the result is not empty.
+_UNNAMED_URL = "an unnamed URL"
 # The HTTP status of a download error: ``status: 404``, ``returned
 # error: 429``, ``HTTP 503``. Only 404, 429 and 5xx count.
 _FAILED_STATUS = re.compile(
@@ -33,7 +36,10 @@ def find_download_failure(stdout, stderr):
         lines = text.splitlines()
         for index, line in enumerate(lines):
             if _MULTI_DOWNLOAD_FAILED in line:
-                urls.extend(_URL.findall(line))
+                # Every such line is a download failure. The URL can
+                # be on the next line, or mamba can leave it out.
+                found = _URL.findall("\n".join(lines[index:index + 2]))
+                urls.extend(found or [_UNNAMED_URL])
             elif _DOWNLOAD_ERROR.search(line):
                 # libmamba prints the status on the line after the URL.
                 status_text = "\n".join(lines[index:index + 2])
