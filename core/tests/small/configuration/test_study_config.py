@@ -79,6 +79,7 @@ def full_study_config() -> dict[str, Any]:
         "has_tandem_repeat": True,
         "genotype_storage": {
             "id": "test",
+            "annotation_types": {"score": "float"},
             "files": {
                 "pedigree": {
                     "path": "test",

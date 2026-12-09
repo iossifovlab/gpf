@@ -128,6 +128,12 @@ class InmemoryImportStorage(ImportStorage):
             "has_transmitted": bool({"dae", "vcf"} & variants_types),
             "genotype_storage": {
                 "id": project.get_genotype_storage().storage_id,
+                "annotation_types": {
+                    attr.name: attr.get_value_type(aggregated=False)
+                    for attr in project.build_annotation_pipeline()
+                    .get_attributes()
+                    if not attr.internal
+                },
                 "files": {
                     "pedigree": pedigree_config,
                     "variants": variants_config,

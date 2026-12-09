@@ -83,6 +83,7 @@ class InmemoryGenotypeStorage(GenotypeStorage):
     ) -> Any:
         start = time.time()
         config = Box(study_config)
+        annotation_types = config.genotype_storage.get("annotation_types", {})
         ped_params = \
             config.genotype_storage.files.pedigree.params.to_dict()
         ped_filename = config.genotype_storage.files.pedigree.path
@@ -146,7 +147,9 @@ class InmemoryGenotypeStorage(GenotypeStorage):
 
             full_variants = variants_loader_load_annotation(
                 variants_loader,
-                build_annotation_filename(annotation_filename))
+                build_annotation_filename(annotation_filename),
+                annotation_types=annotation_types,
+            )
             result.extend(full_variants)
 
-        return RawMemoryVariants(result, families)
+        return RawMemoryVariants(result, families, annotation_types)

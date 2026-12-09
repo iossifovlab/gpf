@@ -5,6 +5,7 @@ import logging
 import os
 import pathlib
 import time
+from collections.abc import Mapping
 
 import numpy as np
 import pandas as pd
@@ -151,6 +152,7 @@ def _convert_string(token: str) -> str | None:
 def _load_annotation_file(
     annotation_filename: str,
     sep: str = "\t",
+    annotation_types: Mapping[str, str] | None = None,
 ) -> pd.DataFrame:
     assert os.path.exists(annotation_filename)
     annot_df = pd.read_csv(
@@ -162,6 +164,11 @@ def _load_annotation_file(
             "position": np.int32,
         },
         converters={
+            **{
+                key: _convert_string
+                for key, value_type in (annotation_types or {}).items()
+                if value_type == "str"
+            },
             "cshl_variant": _convert_string,
             "effects": _convert_string,
             "effect_gene_genes": _convert_array_of_strings,
@@ -188,6 +195,7 @@ def variants_loader_load_annotation(
     variants_loader: VariantsLoader,
     annotation_filename: str,
     sep: str = "\t",
+    annotation_types: Mapping[str, str] | None = None,
 ) -> list[tuple[SummaryVariant, list[FamilyVariant]]]:
     """Load variants and stored annotation file."""
     if not os.path.exists(annotation_filename):
@@ -197,7 +205,9 @@ def variants_loader_load_annotation(
     result = []
     variant_iterator = variants_loader.full_variants_iterator()
     start = time.time()
-    annot_df = _load_annotation_file(annotation_filename, sep=sep)
+    annot_df = _load_annotation_file(
+        annotation_filename, sep=sep, annotation_types=annotation_types,
+    )
 
     elapsed = time.time() - start
     logger.info(

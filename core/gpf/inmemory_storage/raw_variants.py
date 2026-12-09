@@ -2,11 +2,13 @@ import abc
 import logging
 import math
 import queue
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from functools import reduce
-from numbers import Real
+from numbers import Integral, Real
 from typing import Any, cast
 
+import numpy as np
 from gain.utils.regions import Region
 
 from gpf.pedigrees.families_data import FamiliesData
@@ -18,19 +20,65 @@ from gpf.query_variants.base_query_variants import (
     QueryVariantsBase,
 )
 from gpf.query_variants.query_runners import QueryRunner
-from gpf.query_variants.sql.schema2.sql_query_builder import TagsQuery
+from gpf.query_variants.sql.schema2.sql_query_builder import (
+    CategoricalAttrFilterType,
+    TagsQuery,
+)
 from gpf.variants.attributes import Inheritance, Role, Sex, Status, Zygosity
 from gpf.variants.core import Allele
 from gpf.variants.family_variant import FamilyAllele, FamilyVariant
 from gpf.variants.variant import SummaryAllele, SummaryVariant
 
 RealAttrFilterType = list[tuple[str, tuple[float | None, float | None]]]
+_SUMMARY_COLUMN_PROPERTIES = frozenset({
+    "allele_index",
+    "chromosome",
+    "end_position",
+    "position",
+    "reference",
+    "summary_index",
+    "transmission_type",
+    "variant_type",
+})
 logger = logging.getLogger(__name__)
 
 
 def _is_null(value: Any) -> bool:
     """Return True for None and for a NaN number."""
     return value is None or (isinstance(value, Real) and math.isnan(value))
+
+
+def _parse_categorical_integer(value: str) -> Decimal | int:
+    value = value.strip()
+    if value.lower().startswith(("0x", "0b")):
+        return int(value, 0)
+    return Decimal(value).to_integral_value(rounding=ROUND_HALF_UP)
+
+
+def _matches_categorical_value(
+    value: Any, selection: str | int, column_type: str | None,
+) -> bool:
+    try:
+        if column_type is None:
+            if isinstance(value, Integral) and not isinstance(value, bool):
+                column_type = "int"
+            elif isinstance(value, Real) and not isinstance(value, bool):
+                column_type = "float"
+        if column_type in ("int", "int8", "int32", "int64"):
+            target = (
+                _parse_categorical_integer(selection)
+                if isinstance(selection, str) else selection
+            )
+            # Arrow truncates numeric values when it writes integer columns.
+            return int(value) == target
+        if column_type == "float":
+            with np.errstate(over="ignore"):
+                return bool(np.float32(value) == np.float32(selection))
+        if isinstance(value, str) and isinstance(selection, int):
+            return _parse_categorical_integer(value) == selection
+        return bool(value == selection)
+    except (InvalidOperation, OverflowError, TypeError, ValueError):
+        return False
 
 
 class RawVariantsQueryRunner(QueryRunner):
@@ -96,8 +144,12 @@ class RawVariantsQueryRunner(QueryRunner):
 class RawFamilyVariants(abc.ABC):
     """Base class that stores a reference to the families data."""
 
-    def __init__(self, families: FamiliesData) -> None:
+    def __init__(
+        self, families: FamiliesData,
+        categorical_column_types: Mapping[str, str] | None = None,
+    ) -> None:
         self.families = families
+        self._categorical_column_types = categorical_column_types
 
     @abc.abstractmethod
     def full_variants_iterator(
@@ -113,29 +165,7 @@ class RawFamilyVariants(abc.ABC):
     def summary_variants_iterator(
             self, **kwargs: Any) -> Iterator[SummaryVariant]:
         """Create a generator to iterate over summary variants."""
-        for sv, fvs in self.full_variants_iterator(**kwargs):
-            seen_in_status = sv.allele_count * [0]
-            seen_as_denovo = sv.allele_count * [False]
-            family_variants_count = sv.allele_count * [0]
-
-            for fv in fvs:
-                for aa in fv.alt_alleles:
-                    fa = cast(FamilyAllele, aa)
-                    seen_in_status[fa.allele_index] = reduce(
-                        lambda t, s: t | s.value,
-                        filter(None, fa.allele_in_statuses),
-                        seen_in_status[fa.allele_index])
-                    seen_as_denovo[fa.allele_index] = reduce(
-                        lambda t, s: t or (s == Inheritance.denovo),
-                        filter(None, fa.inheritance_in_members),
-                        seen_as_denovo[fa.allele_index])
-                    family_variants_count[fa.allele_index] += 1
-            sv.update_attributes({
-                "seen_in_status": seen_in_status[1:],
-                "seen_as_denovo": seen_as_denovo[1:],
-                "family_variants_count": family_variants_count[1:],
-                "family_alleles_count": family_variants_count[1:],
-            })
+        for sv, _ in self.full_variants_iterator(**kwargs):
             yield sv
 
     @staticmethod
@@ -205,6 +235,33 @@ class RawFamilyVariants(abc.ABC):
             else:
                 result.append(rmin <= val <= rmax)
         return all(result)
+
+    @staticmethod
+    def _matches_categorical_attributes(
+        allele: SummaryAllele,
+        constraints: CategoricalAttrFilterType,
+        column_types: Mapping[str, str] | None,
+    ) -> bool:
+        """Return whether every categorical attribute meets its constraint."""
+        for key, values in constraints:
+            value = (
+                getattr(allele, key) if key in _SUMMARY_COLUMN_PROPERTIES
+                else None
+            )
+            if value is None:
+                value = allele.get_attribute(key)
+            if isinstance(value, Allele.Type):
+                value = value.value
+            column_type = column_types.get(key) if column_types else None
+            if values is None:
+                if value is not None:
+                    return False
+            elif value is None or (values and not any(
+                _matches_categorical_value(value, selection, column_type)
+                for selection in values
+            )):
+                return False
+        return True
 
     @staticmethod
     def filter_gene_effects(
@@ -342,6 +399,8 @@ class RawFamilyVariants(abc.ABC):
         affected_statuses: Matcher | None = None,
         variant_type: Matcher | None = None,
         real_attr_filter: RealAttrFilterType | None = None,
+        categorical_attr_filter: CategoricalAttrFilterType | None = None,
+        categorical_column_types: Mapping[str, str] | None = None,
         ultra_rare: bool | None = None,
         frequency_filter: RealAttrFilterType | None = None,
         return_reference: bool | None = None,
@@ -351,6 +410,11 @@ class RawFamilyVariants(abc.ABC):
         # pylint: disable=too-many-arguments,unused-argument
         """Return True if a family allele meets the required conditions."""
         assert isinstance(allele, FamilyAllele)
+        if categorical_attr_filter is not None and \
+                not cls._matches_categorical_attributes(
+                    allele.summary_allele, categorical_attr_filter,
+                    categorical_column_types):
+            return False
         # Each query calls this method once for each allele. When all the
         # filters of a helper are None, the checks below skip the call of
         # that helper, so the unfiltered path makes no extra call. A chained
@@ -390,6 +454,8 @@ class RawFamilyVariants(abc.ABC):
         effect_types: list[str] | None = None,
         variant_type: Matcher | None = None,
         real_attr_filter: RealAttrFilterType | None = None,
+        categorical_attr_filter: CategoricalAttrFilterType | None = None,
+        categorical_column_types: Mapping[str, str] | None = None,
         ultra_rare: bool | None = None,
         frequency_filter: RealAttrFilterType | None = None,
         **kwargs: Any,  # ruff: ignore[unused-class-method-argument]
@@ -398,6 +464,10 @@ class RawFamilyVariants(abc.ABC):
         # pylint: disable=unused-argument
         """Return True if a summary allele meets the required conditions."""
         assert isinstance(allele, SummaryAllele)
+        if categorical_attr_filter is not None and \
+                not cls._matches_categorical_attributes(
+                    allele, categorical_attr_filter, categorical_column_types):
+            return False
         if real_attr_filter is not None and \
                 not cls.filter_real_attr(allele, real_attr_filter):
             return False
@@ -499,7 +569,10 @@ class RawFamilyVariants(abc.ABC):
     ) -> RawVariantsQueryRunner:
         """Return a query runner for the summary variants."""
         filter_func = RawFamilyVariants\
-            .summary_variant_filter_function(**kwargs)
+            .summary_variant_filter_function(
+                categorical_column_types=self._categorical_column_types,
+                **kwargs,
+            )
         return RawVariantsQueryRunner(
             variants_iterator=self.summary_variants_iterator(),
             deserializer=filter_func)
@@ -518,6 +591,8 @@ class RawFamilyVariants(abc.ABC):
         affected_statuses: str | None = None,
         variant_type: str | None = None,
         real_attr_filter: RealAttrFilterType | None = None,
+        categorical_attr_filter: CategoricalAttrFilterType | None = None,
+        categorical_column_types: Mapping[str, str] | None = None,
         ultra_rare: bool | None = None,
         frequency_filter: RealAttrFilterType | None = None,
         return_reference: bool | None = None,
@@ -565,6 +640,8 @@ class RawFamilyVariants(abc.ABC):
                     affected_statuses=statuses_matcher,
                     variant_type=variant_type_matcher,
                     real_attr_filter=real_attr_filter,
+                    categorical_attr_filter=categorical_attr_filter,
+                    categorical_column_types=categorical_column_types,
                     ultra_rare=ultra_rare,
                     frequency_filter=frequency_filter,
                     return_reference=return_reference,
@@ -646,6 +723,8 @@ class RawFamilyVariants(abc.ABC):
         affected_statuses: Matcher | None,
         variant_type: Matcher | None,
         real_attr_filter: RealAttrFilterType | None,
+        categorical_attr_filter: CategoricalAttrFilterType | None,
+        categorical_column_types: Mapping[str, str] | None,
         ultra_rare: bool | None,
         frequency_filter: RealAttrFilterType | None,
         return_reference: bool,
@@ -672,6 +751,8 @@ class RawFamilyVariants(abc.ABC):
                 affected_statuses=affected_statuses,
                 variant_type=variant_type,
                 real_attr_filter=real_attr_filter,
+                categorical_attr_filter=categorical_attr_filter,
+                categorical_column_types=categorical_column_types,
                 ultra_rare=ultra_rare,
                 frequency_filter=frequency_filter,
                 return_reference=return_reference,
@@ -695,6 +776,7 @@ class RawFamilyVariants(abc.ABC):
         affected_statuses: str | None = None,
         variant_type: str | None = None,
         real_attr_filter: RealAttrFilterType | None = None,
+        categorical_attr_filter: CategoricalAttrFilterType | None = None,
         ultra_rare: bool | None = None,
         frequency_filter: RealAttrFilterType | None = None,
         return_reference: bool | None = None,
@@ -729,6 +811,8 @@ class RawFamilyVariants(abc.ABC):
             affected_statuses=affected_statuses,
             variant_type=variant_type,
             real_attr_filter=real_attr_filter,
+            categorical_attr_filter=categorical_attr_filter,
+            categorical_column_types=self._categorical_column_types,
             ultra_rare=ultra_rare,
             frequency_filter=frequency_filter,
             return_reference=return_reference,
@@ -745,9 +829,39 @@ class RawMemoryVariants(RawFamilyVariants):
     def __init__(
         self, full_variants: list[tuple[SummaryVariant, list[FamilyVariant]]],
         families: FamiliesData,
+        categorical_column_types: Mapping[str, str] | None = None,
     ) -> None:
-        super().__init__(families)
+        super().__init__(families, categorical_column_types)
         self._full_variants = full_variants
+        for summary_variant, family_variants in full_variants:
+            self._populate_summary_attributes(summary_variant, family_variants)
+
+    @staticmethod
+    def _populate_summary_attributes(
+        sv: SummaryVariant, fvs: list[FamilyVariant],
+    ) -> None:
+        seen_in_status = sv.allele_count * [0]
+        seen_as_denovo = sv.allele_count * [False]
+        family_variants_count = sv.allele_count * [0]
+
+        for fv in fvs:
+            for aa in fv.alt_alleles:
+                fa = cast(FamilyAllele, aa)
+                seen_in_status[fa.allele_index] = reduce(
+                    lambda t, s: t | s.value,
+                    filter(None, fa.allele_in_statuses),
+                    seen_in_status[fa.allele_index])
+                seen_as_denovo[fa.allele_index] = reduce(
+                    lambda t, s: t or (s == Inheritance.denovo),
+                    filter(None, fa.inheritance_in_members),
+                    seen_as_denovo[fa.allele_index])
+                family_variants_count[fa.allele_index] += 1
+        sv.update_attributes({
+            "seen_in_status": seen_in_status[1:],
+            "seen_as_denovo": seen_as_denovo[1:],
+            "family_variants_count": family_variants_count[1:],
+            "family_alleles_count": family_variants_count[1:],
+        })
 
     def has_affected_status_queries(self) -> bool:
         return False

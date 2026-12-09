@@ -3,6 +3,7 @@ import time
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from copy import deepcopy
 from typing import Any
 
 from gpf.genotype_storage.genotype_storage import GenotypeStorage
@@ -373,6 +374,8 @@ class GenotypeStorageRegistry:
                     continue
 
                 if v.svuid in variants:
+                    # A storage may reuse its summary across queries.
+                    v = deepcopy(v)
                     self._merge_summary_variant(variants[v.svuid], v)
                 elif limit is not None and len(variants) >= limit:
                     continue
