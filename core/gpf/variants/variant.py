@@ -62,6 +62,12 @@ def allele_type_from_cshl_variant(variant: str) -> core.Allele.Type:
     raise ValueError(f"unexpected variant type: {variant}")
 
 
+def _format_repeat(
+    reference_count: int | None, unit: str | None, alternate_counts: str,
+) -> str:
+    return f"TR({reference_count}x{unit}->{alternate_counts})"
+
+
 class VariantDesc:
     """Variant description."""
 
@@ -93,6 +99,8 @@ class VariantDesc:
 
     def to_cshl_short(self) -> str:
         """Convert variant description into CSHL short type description."""
+        if self.variant_type == core.Allele.Type.position:
+            return "position"
         if self.variant_type & core.Allele.Type.substitution:
             return f"sub({self.ref}->{self.alt})"
         if self.variant_type & core.Allele.Type.small_insertion:
@@ -113,47 +121,47 @@ class VariantDesc:
         Includes tandem repeats descriptions.
         """
         if self.variant_type & core.Allele.Type.tandem_repeat:
-            return f"TR({self.tr_ref}x{self.tr_unit}->{self.tr_alt})"
-        if self.variant_type & core.Allele.Type.substitution:
-            return f"sub({self.ref}->{self.alt})"
-        if self.variant_type & core.Allele.Type.small_insertion:
-            return f"ins({self.alt})"
-        if self.variant_type & core.Allele.Type.small_deletion:
-            return f"del({self.length})"
-        if self.variant_type & core.Allele.Type.complex:
-            return f"comp({self.ref}->{self.alt})"
-        if self.variant_type & core.Allele.Type.large_duplication:
-            return "CNV+"
-        if self.variant_type & core.Allele.Type.large_deletion:
-            return "CNV-"
-        raise ValueError(f"unexpected variant type: {self.variant_type}")
+            tr_alt = "?" if self.tr_alt is None else str(self.tr_alt)
+            return _format_repeat(self.tr_ref, self.tr_unit, tr_alt)
+        return self.to_cshl_short()
 
     @staticmethod
     def combine(variant_descs: list[VariantDesc]) -> list[str]:
-        """Combine multiple variant description into list of descriptions."""
-        if all(vd.variant_type & core.Allele.Type.tandem_repeat
-               for vd in variant_descs):
-            tr_ref = variant_descs[0].tr_ref
-            tr_alt = ",".join(filter(
-                lambda a: a is not None,
-                [str(vd.tr_alt) for vd in variant_descs]))
-            tr_unit = variant_descs[0].tr_unit
-            return [f"TR({tr_ref}x{tr_unit}->{tr_alt})"]
+        """Combine variant descriptions with matching shared details."""
+        if not variant_descs:
+            return []
 
-        if all(variant_descs[0].variant_type == vd.variant_type
-               for vd in variant_descs):
-            result = VariantDesc(
-                variant_descs[0].variant_type,
-                variant_descs[0].position,
-                ref=variant_descs[0].ref,
-                alt=",".join(filter(
-                    lambda a: a is not None,  # type: ignore
-                    [vd.alt for vd in variant_descs])),
-                length=variant_descs[-1].length,
-            )
-            return [result.to_cshl_full()]
+        def shared_details(desc: VariantDesc) -> tuple[object, ...]:
+            location = (desc.variant_type, desc.position, desc.end_position)
+            if desc.variant_type & core.Allele.Type.tandem_repeat:
+                return (*location, desc.ref, desc.tr_ref, desc.tr_unit)
+            if (
+                desc.variant_type & core.Allele.Type.small_insertion
+                or desc.variant_type & core.Allele.Type.complex
+            ):
+                # The length can vary with the alternate sequence.
+                return (*location, desc.ref)
+            return (*location, desc.ref, desc.length)
 
-        return [str(vd) for vd in variant_descs]
+        first = variant_descs[0]
+        first_details = shared_details(first)
+        if any(shared_details(vd) != first_details for vd in variant_descs[1:]):
+            return [vd.to_cshl_full() for vd in variant_descs]
+
+        if first.variant_type & core.Allele.Type.tandem_repeat:
+            tr_alt = ",".join(
+                str(vd.tr_alt) for vd in variant_descs if vd.tr_alt is not None)
+            return [_format_repeat(first.tr_ref, first.tr_unit, tr_alt or "?")]
+
+        result = VariantDesc(
+            first.variant_type,
+            first.position,
+            end_position=first.end_position,
+            ref=first.ref,
+            alt=",".join(vd.alt for vd in variant_descs if vd.alt is not None),
+            length=first.length,
+        )
+        return [result.to_cshl_full()]
 
 
 def cshl_format(
@@ -392,6 +400,10 @@ class SummaryAllele(core.Allele):
         if self._details is None:
             if self.Type.cnv & self.allele_type:
                 self._details = VariantDetails.from_cnv(self)
+            elif (self.allele_type == self.Type.position
+                  and self.alternative is None):
+                self._details = VariantDetails(
+                    self.chrom, VariantDesc(self.allele_type, self.position))
             elif self.alternative is None:
                 raise ValueError(
                     "variant detailf for allele without alternative "
@@ -489,6 +501,8 @@ class SummaryAllele(core.Allele):
         """Return CSHL location (chrom:position) of an allele."""
         if self.Type.cnv & self.allele_type:
             return f"{self.chrom}:{self.position}-{self.end_position}"
+        if self.allele_type == self.Type.position and self.alternative is None:
+            return f"{self.chrom}:{self.position}"
         if self.alternative is None:
             raise ValueError(
                 "cshl location for allele without alternative "

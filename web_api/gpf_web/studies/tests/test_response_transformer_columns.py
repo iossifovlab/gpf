@@ -7,9 +7,61 @@ from gain.utils.regions import Region
 from gpf.person_sets import PersonSetCollection
 from gpf.studies.study import GenotypeData
 from gpf.variants.family_variant import FamilyVariant
+from gpf.variants.variant import SummaryAllele, SummaryVariant
 from studies.query_transformer import QueryTransformer
 from studies.response_transformer import ResponseTransformer
 from studies.study_wrapper import WDAEStudy
+
+
+def test_position_allele_row_displays_location_and_description(
+    t4c8_study_1_wrapper: WDAEStudy,
+) -> None:
+    variant = SummaryVariant([
+        SummaryAllele("chr1", 42, "A"),
+        SummaryAllele("chr1", 42, "A", allele_index=1),
+    ])
+    columns = [{"source": "location"}, {"source": "variant"}]
+
+    row = ResponseTransformer(None).build_variant_row(
+        t4c8_study_1_wrapper, variant, columns)
+
+    assert row == [["chr1:42"], ["position"]]
+
+
+def test_empty_variant_cell_keeps_later_columns_in_place(
+    t4c8_study_1_wrapper: WDAEStudy,
+) -> None:
+    variant = SummaryVariant([SummaryAllele("chr1", 42, "A")])
+    columns = [
+        {"source": "variant"},
+        {"source": "study_phenotype"},
+        {"source": "location"},
+    ]
+
+    row = ResponseTransformer(None).build_variant_row(
+        t4c8_study_1_wrapper, variant, columns)
+
+    assert row == [[], "autism", []]
+
+
+def test_distinct_duplications_keep_both_variant_descriptions(
+    t4c8_study_1_wrapper: WDAEStudy,
+) -> None:
+    variant = SummaryVariant([
+        SummaryAllele("chr1", 42, "A"),
+        SummaryAllele(
+            "chr1", 42, None, end_position=100, allele_index=1,
+            allele_type=SummaryAllele.Type.large_duplication),
+        SummaryAllele(
+            "chr1", 42, None, end_position=150, allele_index=2,
+            allele_type=SummaryAllele.Type.large_duplication),
+    ])
+    columns = [{"source": "location"}, {"source": "variant"}]
+
+    row = ResponseTransformer(None).build_variant_row(
+        t4c8_study_1_wrapper, variant, columns)
+
+    assert row == [["chr1:42-100", "chr1:42-150"], ["CNV+", "CNV+"]]
 
 
 def test_special_attrs_formatting(

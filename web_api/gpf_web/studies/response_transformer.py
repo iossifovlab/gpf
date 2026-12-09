@@ -370,8 +370,12 @@ class ResponseTransformer(ResponseTransformerProtocol):
                     else:
                         attribute = v.get_attribute(col_source)
 
-                    if kwargs.get("reduceAlleles", True) and \
-                            all(a == attribute[0] for a in attribute):
+                    if (
+                        col_source != "variant"
+                        and kwargs.get("reduceAlleles", True)
+                        and attribute
+                        and all(a == attribute[0] for a in attribute)
+                    ):
                         attribute = [attribute[0]]
                     attribute = list(
                         map(
