@@ -583,6 +583,11 @@ pipeline {
                             flatten: true,
                             resultVariableSuffix: 'GAIN',
                         )
+                        // Archived, so that a gpf-docs-e2e or
+                        // gpf-docs-e2e-prewarm run with an empty
+                        // GAIN_BUILD copies the gain-core of this
+                        // gain build: the pin names it (gpf#1589).
+                        writeFile(file: 'dist/gain-build.txt', text: env.COPYARTIFACT_BUILD_NUMBER_GAIN)
                         sh '''
                             ls -la dist/gain/
                             test -n "$(ls dist/gain/gain_core-*.whl 2>/dev/null)"
@@ -1379,10 +1384,21 @@ pipeline {
                                         sh '''
                                             gain_sha=$(bash scripts/gain_wheel_version.sh --sha dist/gain)
                                             gain_scripts=$(mktemp -d)
-                                            trap 'rm -rf "${gain_scripts:?}"' EXIT
+                                            gain_git=$(mktemp -d)
+                                            trap 'rm -rf "${gain_scripts:?}" "${gain_git:?}"' EXIT
+                                            # Resolve the short SHA of the wheel to a
+                                            # full SHA among the commits of gain master
+                                            # only. raw.githubusercontent.com also
+                                            # resolves a short SHA to a commit of a fork,
+                                            # and this step runs with the deploy key.
+                                            git clone --quiet --bare --filter=tree:0 \
+                                                --single-branch --branch master \
+                                                https://github.com/iossifovlab/gain.git "$gain_git/gain.git"
+                                            gain_commit=$(git -C "$gain_git/gain.git" \
+                                                rev-parse --verify --quiet "${gain_sha}^{commit}")
                                             for name in conda_dev_channel_publish.sh conda_dev_channel_update.sh; do
                                                 curl -fsSL -o "$gain_scripts/$name" \
-                                                    "https://raw.githubusercontent.com/iossifovlab/gain/${gain_sha}/scripts/$name"
+                                                    "https://raw.githubusercontent.com/iossifovlab/gain/${gain_commit}/scripts/$name"
                                             done
                                             bash "$gain_scripts/conda_dev_channel_publish.sh" dist/conda/*.conda
                                         '''
@@ -1967,7 +1983,7 @@ print('gpf-web prefix settings OK')"
                 // the file findable even if the build record itself
                 // rotates out, mirroring the gain wheel pattern.
                 archiveArtifacts(
-                    artifacts: 'dist/**/*.whl, dist/**/*.tar.gz, dist/web_ui/gpfjs-spa.tar.gz, dist/conda/*.conda, dist/base-images.lock',
+                    artifacts: 'dist/**/*.whl, dist/**/*.tar.gz, dist/web_ui/gpfjs-spa.tar.gz, dist/conda/*.conda, dist/base-images.lock, dist/gain-build.txt',
                     allowEmptyArchive: true,
                     fingerprint: true,
                 )

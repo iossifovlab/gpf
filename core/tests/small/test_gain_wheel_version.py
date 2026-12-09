@@ -8,6 +8,7 @@ scripts of gain at the commit of that version. The tests run the script
 on temporary wheel names.
 """
 import pathlib
+import re
 import subprocess
 
 import pytest
@@ -98,11 +99,11 @@ RAW_GAIN_URL = "https://raw.githubusercontent.com/iossifovlab/gain/"
 PUBLISH_CALL = 'conda_dev_channel_publish.sh" dist/conda/*.conda'
 
 
-def stage_text(name: str) -> str:
+def stage_text(name: str, jenkinsfile: pathlib.Path = JENKINSFILE) -> str:
     """Return the text of a stage, up to the start of the next stage."""
-    if not JENKINSFILE.exists():
-        pytest.fail(f"{JENKINSFILE} is missing; the CI image must copy it")
-    text = JENKINSFILE.read_text()
+    if not jenkinsfile.exists():
+        pytest.fail(f"{jenkinsfile} is missing; the CI image must copy it")
+    text = jenkinsfile.read_text()
     start = text.index(f"stage('{name}')")
     end = text.find("stage('", start + 1)
     return text[start:end] if end != -1 else text[start:]
@@ -141,8 +142,17 @@ def publish_block() -> str:
 
 def test_conda_packages_passes_the_pin_to_rattler_build() -> None:
     stage = stage_text("Conda packages")
+    # Each line of one ``docker run`` command ends in a backslash, up to
+    # the line of the image that runs ``rattler-build build``.
+    commands = re.findall(
+        r"docker run [^\n]*\\\n((?:[^\n]*\\\n)+?)"
+        r"\s*gpf-conda-builder-ci:\$\{CI_TAG\} \\\n"
+        r"\s*rattler-build build",
+        stage,
+    )
 
-    assert '-e GAIN_CORE_SPEC="$GAIN_CORE_SPEC"' in stage
+    assert len(commands) == 1
+    assert '-e GAIN_CORE_SPEC="$GAIN_CORE_SPEC" \\\n' in commands[0]
 
 
 def test_conda_packages_sets_the_pin_only_on_master() -> None:
@@ -172,14 +182,17 @@ def test_docs_e2e_gets_the_recorded_gain_build() -> None:
     trigger = stage_text("Trigger docs-e2e")
 
     assert "resultVariableSuffix: 'GAIN'" in fetch
-    assert "name: 'GAIN_BUILD'" in trigger
-    assert "env.COPYARTIFACT_BUILD_NUMBER_GAIN" in trigger
+    assert re.search(
+        r"string\(\s*name: 'GAIN_BUILD',\s*"
+        r"value:\s*env\.COPYARTIFACT_BUILD_NUMBER_GAIN\b",
+        trigger,
+    )
 
 
 def test_fetch_and_publish_run_in_sshagent_on_master() -> None:
     publish = publish_block()
 
-    assert f"{RAW_GAIN_URL}${{gain_sha}}/scripts/$name" in publish
+    assert f"{RAW_GAIN_URL}${{gain_commit}}/scripts/$name" in publish
     assert "conda_dev_channel_publish.sh conda_dev_channel_update.sh" in (
         publish)
     assert PUBLISH_CALL in publish
@@ -192,6 +205,19 @@ def test_fetch_url_takes_the_commit_of_the_wheel() -> None:
     assert (
         "gain_sha=$(bash scripts/gain_wheel_version.sh --sha dist/gain)"
         in publish
+    )
+    # The short SHA resolves to a full SHA among the commits of gain
+    # master only, never to a commit of a fork.
+    assert re.search(
+        r"git clone [^\n]*--bare[^\n]*\\\n"
+        r"\s*--single-branch --branch master \\\n"
+        r"\s*https://github\.com/iossifovlab/gain\.git ",
+        publish,
+    )
+    assert re.search(
+        r'gain_commit=\$\(git -C "\$gain_git/gain\.git" \\\n'
+        r'\s*rev-parse --verify --quiet "\$\{gain_sha\}\^\{commit\}"\)',
+        publish,
     )
     assert f"{RAW_GAIN_URL}master" not in stage_text("Conda packages")
 
@@ -207,3 +233,39 @@ def test_failed_fetch_or_publish_is_unstable() -> None:
 
     assert "buildResult: 'UNSTABLE'" in arguments
     assert "stageResult: 'UNSTABLE'" in arguments
+
+
+# A gpf build records the gain build that it fetched in
+# ``dist/gain-build.txt`` and archives the file. With an empty
+# GAIN_BUILD, the docs-e2e jobs copy the gain-core of that recorded
+# build, so their local channel holds the gain-core that the pin of
+# the gpf packages names.
+GAIN_BUILD_RECORD = "dist/gain-build.txt"
+DOCS_E2E_JENKINSFILES = [
+    REPO_ROOT / "docs_e2e" / "Jenkinsfile.docs-e2e",
+    REPO_ROOT / "docs_e2e" / "Jenkinsfile.docs-e2e-prewarm",
+]
+
+
+def test_gpf_build_archives_the_fetched_gain_build() -> None:
+    fetch = stage_text("Fetch gain wheel")
+    archive = JENKINSFILE.read_text().split("archiveArtifacts(")[-1]
+
+    assert (
+        f"writeFile(file: '{GAIN_BUILD_RECORD}', "
+        "text: env.COPYARTIFACT_BUILD_NUMBER_GAIN)"
+    ) in fetch
+    assert GAIN_BUILD_RECORD in archive.split(")")[0]
+
+
+@pytest.mark.parametrize(
+    "jenkinsfile", DOCS_E2E_JENKINSFILES, ids=lambda path: path.name)
+def test_docs_e2e_takes_the_gain_build_of_the_gpf_build(
+    jenkinsfile: pathlib.Path,
+) -> None:
+    copy = stage_text("Copy conda artefacts", jenkinsfile)
+
+    assert f"filter: 'dist/conda/*.conda, {GAIN_BUILD_RECORD}'" in copy
+    assert f"readFile('{GAIN_BUILD_RECORD}').trim()" in copy
+    assert "specific(gainBuild)" in copy
+    assert "specific(params.GAIN_BUILD)" not in copy

@@ -33,13 +33,17 @@ docker run --rm -v "$PWD:/workspace" -v gpf-grr-cache:/grr-cache \
 
 - No local `dist/conda`? Reuse a sibling worktree's
   `dist/conda/*.conda` (any recent gpf build works — the GRR resources
-  are version-independent), or pull from a gpf build.
+  are version-independent — with the `gain-core` that its pin names),
+  or pull from a gpf build.
 - The install drops the `iossifovlab` channel (gpf#916), so the local
   `dist/conda` must **also** hold a `gain-core-*.conda` — the gpf build
-  only produces `gpf-*`. In CI the `gpf-docs-e2e` Jenkinsfile copies it
-  from gain master's last build; locally, drop a `gain-core-*.conda`
-  (from a gain build, or `uv build`/`rattler-build` of `../gain`) into
-  `dist/conda/` or the solve fails with `nothing provides gain-core`.
+  only produces `gpf-*`. The gpf packages of a master build pin the
+  exact `gain-core` that the gpf build tested (gpf#1589), so the
+  `gain-core-*.conda` must be that version. In CI the `gpf-docs-e2e`
+  Jenkinsfile copies it from the gain build that the gpf build recorded
+  in `dist/gain-build.txt`; locally, drop the matching
+  `gain-core-*.conda` (from that gain build) into `dist/conda/` or the
+  solve fails with `nothing provides gain-core`.
 - Local `gpf-grr-cache` populated but missing the `.docs-e2e-prewarmed`
   sentinel? `touch` it once:
   `docker run --rm -v gpf-grr-cache:/grr-cache alpine touch /grr-cache/.docs-e2e-prewarmed`
