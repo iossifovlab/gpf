@@ -41,18 +41,6 @@ pipelineJob('gpf-docs-e2e') {
             'Empty = use lastSuccessful() of UPSTREAM_PROJECT.',
         )
         stringParam(
-            'GAIN_PROJECT', '',
-            'Jenkins project the gain-core conda is copied from. ' +
-            'Empty = iossifovlab/gain/master.',
-        )
-        stringParam(
-            'GAIN_BUILD', '',
-            'gain build number to copy gain-core from. It must ' +
-            'match the gain-core pin of the gpf packages ' +
-            '(gpf#1589). Empty = the gain build that the upstream ' +
-            'gpf build recorded, else lastSuccessful().',
-        )
-        stringParam(
             'STAGE_FILTER', '',
             'Optional pytest -k expression to narrow which test ' +
             'files run. Empty = run all stages.',

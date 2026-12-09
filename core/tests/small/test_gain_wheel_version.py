@@ -202,18 +202,6 @@ def test_conda_packages_pins_before_the_build_and_publishes_after() -> None:
     assert pin < build < copy < publish
 
 
-def test_docs_e2e_gets_the_recorded_gain_build() -> None:
-    fetch = stage_text("Fetch gain wheel")
-    trigger = stage_text("Trigger docs-e2e")
-
-    assert "resultVariableSuffix: 'GAIN'" in fetch
-    assert re.search(
-        r"string\(\s*name: 'GAIN_BUILD',\s*"
-        r"value:\s*env\.COPYARTIFACT_BUILD_NUMBER_GAIN\b",
-        trigger,
-    )
-
-
 def test_fetch_and_publish_run_in_sshagent_on_master() -> None:
     publish = publish_block()
 
@@ -248,61 +236,52 @@ def test_failed_fetch_or_publish_is_unstable() -> None:
     assert "stageResult: 'UNSTABLE'" in arguments
 
 
-# A gpf build records the gain build that it fetched in
-# ``dist/gain-build.txt`` and archives the file. With an empty
-# GAIN_BUILD, the docs-e2e jobs copy the gain-core of that recorded
-# build, so their local channel holds the gain-core that the pin of
-# the gpf packages names.
-GAIN_BUILD_RECORD = "dist/gain-build.txt"
+# A gpf build copies the gain wheel and the gain-core conda package
+# from one gain build in one copy, and archives the gain-core in
+# ``dist/gain-conda/``. The docs-e2e jobs take that gain-core from the
+# upstream gpf build, so their local channel holds the gain-core that
+# the pin of the gpf packages names. Jenkins does not tell a Pipeline
+# the number of the gain build that ``copyArtifacts`` copied, so no
+# build number goes between the jobs.
+GAIN_CONDA = "dist/gain-conda/gain-core-*.conda"
 DOCS_E2E_JENKINSFILES = [
     REPO_ROOT / "docs_e2e" / "Jenkinsfile.docs-e2e",
     REPO_ROOT / "docs_e2e" / "Jenkinsfile.docs-e2e-prewarm",
 ]
 
 
-def test_gpf_build_archives_the_fetched_gain_build() -> None:
+def test_gpf_build_fetches_and_archives_gain_core_of_the_same_build() -> None:
     fetch = stage_text("Fetch gain wheel")
     archive = JENKINSFILE.read_text().split("archiveArtifacts(")[-1]
 
+    assert fetch.count("copyArtifacts(") == 1
     assert (
-        f"writeFile(file: '{GAIN_BUILD_RECORD}', "
-        "text: env.COPYARTIFACT_BUILD_NUMBER_GAIN)"
-    ) in fetch
-    assert GAIN_BUILD_RECORD in archive.split(")")[0]
+        "filter: 'dist/core/*.whl, dist/conda/gain-core-*.conda'" in fetch
+    )
+    assert "mv dist/gain-fetch/gain-core-*.conda dist/gain-conda/" in fetch
+    assert "dist/gain-conda/*.conda" in archive.split(")")[0]
+
+
+def test_nothing_reads_the_copied_build_number() -> None:
+    text = JENKINSFILE.read_text()
+
+    assert "COPYARTIFACT_BUILD_NUMBER" not in text
+    assert "resultVariableSuffix" not in text
 
 
 @pytest.mark.parametrize(
     "jenkinsfile", DOCS_E2E_JENKINSFILES, ids=lambda path: path.name)
-def test_docs_e2e_takes_the_gain_build_of_the_gpf_build(
+def test_docs_e2e_takes_gain_core_from_the_gpf_build(
     jenkinsfile: pathlib.Path,
 ) -> None:
     copy = stage_text("Copy conda artefacts", jenkinsfile)
 
-    assert f"filter: 'dist/conda/*.conda, {GAIN_BUILD_RECORD}'" in copy
-    assert copy.count(f"readFile('{GAIN_BUILD_RECORD}')") == 1
-    assert "specific(gainBuild)" in copy
-    assert "selector: gainSelector," in copy
-    assert "specific(params.GAIN_BUILD)" not in copy
-
-
-@pytest.mark.parametrize(
-    "jenkinsfile", DOCS_E2E_JENKINSFILES, ids=lambda path: path.name)
-def test_docs_e2e_reads_the_record_only_for_gain_master(
-    jenkinsfile: pathlib.Path,
-) -> None:
-    # The record numbers a build of gain master. A run with another
-    # GAIN_PROJECT must not apply that number to its own gain job.
-    copy = stage_text("Copy conda artefacts", jenkinsfile)
-
+    assert f"filter: 'dist/conda/*.conda, {GAIN_CONDA}'" in copy
     assert re.search(
-        r"String gainProject = params\.GAIN_PROJECT\?\.trim\(\) \?:\s*"
-        r"'iossifovlab/gain/master'\n",
+        r"if \(carried && !params\.GAIN_BUILD\?\.trim\(\)\) \{\s*"
+        r"echo [^\n]*\n\s*"
+        rf"sh 'mv {re.escape(GAIN_CONDA)} dist/conda/'\n\s*"
+        r"\} else \{",
         copy,
     )
-    assert re.search(
-        r"if \(!gainBuild && gainProject == 'iossifovlab/gain/master' &&\s*"
-        rf"fileExists\('{re.escape(GAIN_BUILD_RECORD)}'\)\) \{{\s*"
-        rf"gainBuild = readFile\('{re.escape(GAIN_BUILD_RECORD)}'\)\.trim\(\)",
-        copy,
-    )
-    assert "projectName: gainProject," in copy
+    assert "COPYARTIFACT_BUILD_NUMBER" not in jenkinsfile.read_text()

@@ -39,11 +39,11 @@ docker run --rm -v "$PWD:/workspace" -v gpf-grr-cache:/grr-cache \
   `dist/conda` must **also** hold a `gain-core-*.conda` — the gpf build
   only produces `gpf-*`. The gpf packages of a master build pin the
   exact `gain-core` that the gpf build tested (gpf#1589), so the
-  `gain-core-*.conda` must be that version. In CI the `gpf-docs-e2e`
-  Jenkinsfile copies it from the gain build that the gpf build recorded
-  in `dist/gain-build.txt`; locally, drop the matching
-  `gain-core-*.conda` (from that gain build) into `dist/conda/` or the
-  solve fails with `nothing provides gain-core`.
+  `gain-core-*.conda` must be that version. The gpf build archives it
+  in `dist/gain-conda/`, and in CI the `gpf-docs-e2e` Jenkinsfile takes
+  it from there; locally, drop that `gain-core-*.conda` (from the same
+  gpf build) into `dist/conda/` or the solve fails with
+  `nothing provides gain-core`.
 - Local `gpf-grr-cache` populated but missing the `.docs-e2e-prewarmed`
   sentinel? `touch` it once:
   `docker run --rm -v gpf-grr-cache:/grr-cache alpine touch /grr-cache/.docs-e2e-prewarmed`

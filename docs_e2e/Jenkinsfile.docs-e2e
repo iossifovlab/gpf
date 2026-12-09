@@ -120,11 +120,9 @@ pipeline {
             name: 'GAIN_BUILD',
             defaultValue: '',
             description: 'gain build number to copy gain-core ' +
-                'from. It must match the gain-core pin of the ' +
-                'gpf packages. Empty = the gain build that the ' +
-                'upstream gpf build recorded in ' +
-                'dist/gain-build.txt, else lastSuccessful() of ' +
-                'GAIN_PROJECT.',
+                'from. Empty = the gain-core that the upstream ' +
+                'gpf build carries in dist/gain-conda/, else ' +
+                'lastSuccessful() of GAIN_PROJECT.',
         )
         string(
             name: 'STAGE_FILTER',
@@ -260,9 +258,9 @@ pipeline {
             // the suite tests THIS build's conda, not whatever is
             // published on the iossifovlab channel. gain-core is a
             // first-party dep of gpf-web that gpf does NOT build, so it
-            // is copied separately (gpf#916): from GAIN_BUILD, else from
-            // the gain build that the gpf build recorded (gpf#1589),
-            // else from lastSuccessful() -- the iossifovlab channel is dropped at install
+            // is copied separately (gpf#916): from the upstream gpf
+            // build, which carries the gain-core it pins (gpf#1589),
+            // else from a gain build -- the iossifovlab channel is dropped at install
             // time, so the local channel must carry every first-party
             // package the solve needs.
             steps {
@@ -273,38 +271,38 @@ pipeline {
                                    specific(params.UPSTREAM_BUILD) :
                                    lastSuccessful()
                     copyArtifacts(
-                        filter: 'dist/conda/*.conda, dist/gain-build.txt',
+                        filter: 'dist/conda/*.conda, dist/gain-conda/gain-core-*.conda',
                         fingerprintArtifacts: true,
                         projectName: project,
                         selector: selector,
                     )
-                    // gain-core into the same local channel, from the
-                    // conda artefact a gain build archives
-                    // (dist/conda/*.conda). The gpf packages of a master
-                    // build pin the gain-core that the gpf build tested
-                    // (gpf#1589). An empty GAIN_BUILD takes the gain build
-                    // that the gpf build recorded in dist/gain-build.txt.
-                    // The record numbers a build of gain master, so only
-                    // a run on gain master reads it. An older gpf build
-                    // has no record and no pin, so lastSuccessful() of
-                    // gain master works for it.
-                    String gainProject = params.GAIN_PROJECT?.trim() ?:
-                                         'iossifovlab/gain/master'
-                    String gainBuild = params.GAIN_BUILD?.trim()
-                    if (!gainBuild && gainProject == 'iossifovlab/gain/master' &&
-                            fileExists('dist/gain-build.txt')) {
-                        gainBuild = readFile('dist/gain-build.txt').trim()
+                    // gain-core: the gpf packages of a master build pin
+                    // the gain-core that the gpf build tested (gpf#1589).
+                    // The gpf build archives that gain-core in
+                    // dist/gain-conda/, so take it from there. A set
+                    // GAIN_BUILD overrides it. An older gpf build has no
+                    // dist/gain-conda/ and no pin, so lastSuccessful() of
+                    // the gain project works for it.
+                    boolean carried = sh(
+                        script: 'ls dist/gain-conda/gain-core-*.conda >/dev/null 2>&1',
+                        returnStatus: true,
+                    ) == 0
+                    if (carried && !params.GAIN_BUILD?.trim()) {
+                        echo 'gain-core: the one the upstream gpf build carries'
+                        sh 'mv dist/gain-conda/gain-core-*.conda dist/conda/'
+                    } else {
+                        String gainProject = params.GAIN_PROJECT?.trim() ?:
+                                             'iossifovlab/gain/master'
+                        def gainSelector = params.GAIN_BUILD?.trim() ?
+                                           specific(params.GAIN_BUILD) :
+                                           lastSuccessful()
+                        copyArtifacts(
+                            filter: 'dist/conda/gain-core-*.conda',
+                            fingerprintArtifacts: true,
+                            projectName: gainProject,
+                            selector: gainSelector,
+                        )
                     }
-                    echo "gain build: ${gainBuild ?: 'lastSuccessful()'}"
-                    def gainSelector = gainBuild ?
-                                       specific(gainBuild) :
-                                       lastSuccessful()
-                    copyArtifacts(
-                        filter: 'dist/conda/gain-core-*.conda',
-                        fingerprintArtifacts: true,
-                        projectName: gainProject,
-                        selector: gainSelector,
-                    )
                 }
                 sh '''
                     ls -la dist/conda/

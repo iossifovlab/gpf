@@ -567,30 +567,30 @@ pipeline {
                     // <version>-py3-none-any.whl rather than
                     // dist/gain/dist/core/gain_core-...whl.
                     //
-                    // resultVariableSuffix: 'GAIN' records the number
-                    // of the copied gain build in
-                    // COPYARTIFACT_BUILD_NUMBER_GAIN. `Trigger
-                    // docs-e2e` passes it as GAIN_BUILD, so
-                    // gpf-docs-e2e copies the gain-core that the
-                    // `Conda packages` pin names (gpf#1589).
+                    // The same copy takes the gain-core conda
+                    // package of that gain build, so both come from
+                    // one build. The `Conda packages` pin names that
+                    // gain-core, and the docs-e2e jobs take it from
+                    // the archived dist/gain-conda/ of this build
+                    // (gpf#1589). It stays out of dist/gain/, which
+                    // the CI images read with --find-links.
                     steps {
                         copyArtifacts(
-                            filter: 'dist/core/*.whl',
+                            filter: 'dist/core/*.whl, dist/conda/gain-core-*.conda',
                             fingerprintArtifacts: true,
                             projectName: 'iossifovlab/gain/master',
                             selector: lastSuccessful(),
-                            target: 'dist/gain',
+                            target: 'dist/gain-fetch',
                             flatten: true,
-                            resultVariableSuffix: 'GAIN',
                         )
-                        // Archived, so that a gpf-docs-e2e or
-                        // gpf-docs-e2e-prewarm run with an empty
-                        // GAIN_BUILD copies the gain-core of this
-                        // gain build: the pin names it (gpf#1589).
-                        writeFile(file: 'dist/gain-build.txt', text: env.COPYARTIFACT_BUILD_NUMBER_GAIN)
                         sh '''
-                            ls -la dist/gain/
+                            mkdir -p dist/gain dist/gain-conda
+                            mv dist/gain-fetch/*.whl dist/gain/
+                            mv dist/gain-fetch/gain-core-*.conda dist/gain-conda/
+                            rmdir dist/gain-fetch
+                            ls -la dist/gain/ dist/gain-conda/
                             test -n "$(ls dist/gain/gain_core-*.whl 2>/dev/null)"
+                            test -n "$(ls dist/gain-conda/gain-core-*.conda 2>/dev/null)"
                         '''
                     }
                 }
@@ -1886,13 +1886,6 @@ print('gpf-web prefix settings OK')"
                                         name: 'UPSTREAM_BUILD',
                                         value: env.BUILD_NUMBER,
                                     ),
-                                    // The gain build that `Fetch gain
-                                    // wheel` copied (gpf#1589).
-                                    string(
-                                        name: 'GAIN_BUILD',
-                                        value:
-                                            env.COPYARTIFACT_BUILD_NUMBER_GAIN ?: '',
-                                    ),
                                 ],
                                 wait: false,
                                 propagate: false,
@@ -1977,7 +1970,7 @@ print('gpf-web prefix settings OK')"
                 // the file findable even if the build record itself
                 // rotates out, mirroring the gain wheel pattern.
                 archiveArtifacts(
-                    artifacts: 'dist/**/*.whl, dist/**/*.tar.gz, dist/web_ui/gpfjs-spa.tar.gz, dist/conda/*.conda, dist/base-images.lock, dist/gain-build.txt',
+                    artifacts: 'dist/**/*.whl, dist/**/*.tar.gz, dist/web_ui/gpfjs-spa.tar.gz, dist/conda/*.conda, dist/base-images.lock, dist/gain-conda/*.conda',
                     allowEmptyArchive: true,
                     fingerprint: true,
                 )
