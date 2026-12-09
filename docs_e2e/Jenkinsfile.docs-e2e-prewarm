@@ -231,10 +231,15 @@ pipeline {
                     // build pin the gain-core that the gpf build tested
                     // (gpf#1589). An empty GAIN_BUILD takes the gain build
                     // that the gpf build recorded in dist/gain-build.txt.
-                    // An older gpf build has no record and no pin, so
-                    // lastSuccessful() of GAIN_PROJECT works for it.
+                    // The record numbers a build of gain master, so only
+                    // a run on gain master reads it. An older gpf build
+                    // has no record and no pin, so lastSuccessful() of
+                    // GAIN_PROJECT works for it.
+                    String gainProject = params.GAIN_PROJECT?.trim() ?:
+                                         'iossifovlab/gain/master'
                     String gainBuild = params.GAIN_BUILD?.trim()
-                    if (!gainBuild && fileExists('dist/gain-build.txt')) {
+                    if (!gainBuild && gainProject == 'iossifovlab/gain/master' &&
+                            fileExists('dist/gain-build.txt')) {
                         gainBuild = readFile('dist/gain-build.txt').trim()
                     }
                     echo "gain build: ${gainBuild ?: 'lastSuccessful()'}"
@@ -244,7 +249,7 @@ pipeline {
                     copyArtifacts(
                         filter: 'dist/conda/gain-core-*.conda',
                         fingerprintArtifacts: true,
-                        projectName: params.GAIN_PROJECT,
+                        projectName: gainProject,
                         selector: gainSelector,
                     )
                 }

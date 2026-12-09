@@ -260,8 +260,9 @@ pipeline {
             // the suite tests THIS build's conda, not whatever is
             // published on the iossifovlab channel. gain-core is a
             // first-party dep of gpf-web that gpf does NOT build, so it
-            // is copied separately from gain master's last build
-            // (gpf#916) -- the iossifovlab channel is dropped at install
+            // is copied separately (gpf#916): from GAIN_BUILD, else from
+            // the gain build that the gpf build recorded (gpf#1589),
+            // else from lastSuccessful() -- the iossifovlab channel is dropped at install
             // time, so the local channel must carry every first-party
             // package the solve needs.
             steps {
@@ -283,12 +284,15 @@ pipeline {
                     // build pin the gain-core that the gpf build tested
                     // (gpf#1589). An empty GAIN_BUILD takes the gain build
                     // that the gpf build recorded in dist/gain-build.txt.
-                    // An older gpf build has no record and no pin, so
-                    // lastSuccessful() of gain master works for it.
+                    // The record numbers a build of gain master, so only
+                    // a run on gain master reads it. An older gpf build
+                    // has no record and no pin, so lastSuccessful() of
+                    // gain master works for it.
                     String gainProject = params.GAIN_PROJECT?.trim() ?:
                                          'iossifovlab/gain/master'
                     String gainBuild = params.GAIN_BUILD?.trim()
-                    if (!gainBuild && fileExists('dist/gain-build.txt')) {
+                    if (!gainBuild && gainProject == 'iossifovlab/gain/master' &&
+                            fileExists('dist/gain-build.txt')) {
                         gainBuild = readFile('dist/gain-build.txt').trim()
                     }
                     echo "gain build: ${gainBuild ?: 'lastSuccessful()'}"

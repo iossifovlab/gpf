@@ -177,6 +177,31 @@ def test_conda_packages_sets_the_pin_only_on_master() -> None:
     )
 
 
+VERSION_READ = "script: 'bash scripts/gain_wheel_version.sh dist/gain',"
+
+
+def test_failed_version_read_on_master_fails_the_build() -> None:
+    # A catchError around the read would leave GAIN_CORE_SPEC empty
+    # and publish unpinned packages from a build that is only UNSTABLE.
+    stage = stage_text("Conda packages")
+
+    assert stage.count(VERSION_READ) == 1
+    assert not any(
+        VERSION_READ in catch for catch in blocks(stage, "catchError(")
+    )
+
+
+def test_conda_packages_pins_before_the_build_and_publishes_after() -> None:
+    stage = stage_text("Conda packages")
+
+    pin = stage.index('env.GAIN_CORE_SPEC = "==${gainVersion}"')
+    build = stage.index("rattler-build build")
+    copy = stage.index("cp conda/$proj/noarch/*.conda dist/conda/")
+    publish = stage.index(SSH_AGENT)
+
+    assert pin < build < copy < publish
+
+
 def test_docs_e2e_gets_the_recorded_gain_build() -> None:
     fetch = stage_text("Fetch gain wheel")
     trigger = stage_text("Trigger docs-e2e")
@@ -269,12 +294,30 @@ def test_docs_e2e_takes_the_gain_build_of_the_gpf_build(
     copy = stage_text("Copy conda artefacts", jenkinsfile)
 
     assert f"filter: 'dist/conda/*.conda, {GAIN_BUILD_RECORD}'" in copy
-    assert (
-        f"if (!gainBuild && fileExists('{GAIN_BUILD_RECORD}')) {{\n"
-        f"                        gainBuild = readFile('{GAIN_BUILD_RECORD}')"
-        ".trim()"
-    ) in copy
     assert copy.count(f"readFile('{GAIN_BUILD_RECORD}')") == 1
     assert "specific(gainBuild)" in copy
     assert "selector: gainSelector," in copy
     assert "specific(params.GAIN_BUILD)" not in copy
+
+
+@pytest.mark.parametrize(
+    "jenkinsfile", DOCS_E2E_JENKINSFILES, ids=lambda path: path.name)
+def test_docs_e2e_reads_the_record_only_for_gain_master(
+    jenkinsfile: pathlib.Path,
+) -> None:
+    # The record numbers a build of gain master. A run with another
+    # GAIN_PROJECT must not apply that number to its own gain job.
+    copy = stage_text("Copy conda artefacts", jenkinsfile)
+
+    assert re.search(
+        r"String gainProject = params\.GAIN_PROJECT\?\.trim\(\) \?:\s*"
+        r"'iossifovlab/gain/master'\n",
+        copy,
+    )
+    assert re.search(
+        r"if \(!gainBuild && gainProject == 'iossifovlab/gain/master' &&\s*"
+        rf"fileExists\('{re.escape(GAIN_BUILD_RECORD)}'\)\) \{{\s*"
+        rf"gainBuild = readFile\('{re.escape(GAIN_BUILD_RECORD)}'\)\.trim\(\)",
+        copy,
+    )
+    assert "projectName: gainProject," in copy

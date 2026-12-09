@@ -30,6 +30,13 @@ pipelineJob('gpf-docs-e2e-prewarm') {
             'Set a different concrete name to seed another agent.',
         )
         stringParam(
+            'GAIN_BUILD', '',
+            'gain build number to copy gain-core from. It must ' +
+            'match the gain-core pin of the gpf packages ' +
+            '(gpf#1589). Empty = the gain build that the upstream ' +
+            'gpf build recorded, else lastSuccessful().',
+        )
+        stringParam(
             'GETTING_STARTED_REF', 'master',
             'Branch/tag of iossifovlab/gpf-getting-started to ' +
             'derive the instance config (resource set) from.',
