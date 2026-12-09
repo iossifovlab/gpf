@@ -1391,10 +1391,13 @@ pipeline {
                                             # only. raw.githubusercontent.com also
                                             # resolves a short SHA to a commit of a fork,
                                             # and this step runs with the deploy key.
+                                            # The clone is partial: GIT_NO_LAZY_FETCH
+                                            # stops rev-parse from fetching a full SHA
+                                            # that is not in the clone from GitHub.
                                             git clone --quiet --bare --filter=tree:0 \
                                                 --single-branch --branch master \
                                                 https://github.com/iossifovlab/gain.git "$gain_git/gain.git"
-                                            gain_commit=$(git -C "$gain_git/gain.git" \
+                                            gain_commit=$(GIT_NO_LAZY_FETCH=1 git -C "$gain_git/gain.git" \
                                                 rev-parse --verify --quiet "${gain_sha}^{commit}")
                                             for name in conda_dev_channel_publish.sh conda_dev_channel_update.sh; do
                                                 curl -fsSL -o "$gain_scripts/$name" \

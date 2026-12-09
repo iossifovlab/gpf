@@ -207,7 +207,9 @@ def test_fetch_url_takes_the_commit_of_the_wheel() -> None:
         in publish
     )
     # The short SHA resolves to a full SHA among the commits of gain
-    # master only, never to a commit of a fork.
+    # master only, never to a commit of a fork. The clone is partial, so
+    # GIT_NO_LAZY_FETCH stops rev-parse from fetching a full SHA of a
+    # fork commit from GitHub.
     assert re.search(
         r"git clone [^\n]*--bare[^\n]*\\\n"
         r"\s*--single-branch --branch master \\\n"
@@ -215,7 +217,8 @@ def test_fetch_url_takes_the_commit_of_the_wheel() -> None:
         publish,
     )
     assert re.search(
-        r'gain_commit=\$\(git -C "\$gain_git/gain\.git" \\\n'
+        r"gain_commit=\$\(GIT_NO_LAZY_FETCH=1 "
+        r'git -C "\$gain_git/gain\.git" \\\n'
         r'\s*rev-parse --verify --quiet "\$\{gain_sha\}\^\{commit\}"\)',
         publish,
     )
@@ -266,6 +269,12 @@ def test_docs_e2e_takes_the_gain_build_of_the_gpf_build(
     copy = stage_text("Copy conda artefacts", jenkinsfile)
 
     assert f"filter: 'dist/conda/*.conda, {GAIN_BUILD_RECORD}'" in copy
-    assert f"readFile('{GAIN_BUILD_RECORD}').trim()" in copy
+    assert (
+        f"if (!gainBuild && fileExists('{GAIN_BUILD_RECORD}')) {{\n"
+        f"                        gainBuild = readFile('{GAIN_BUILD_RECORD}')"
+        ".trim()"
+    ) in copy
+    assert copy.count(f"readFile('{GAIN_BUILD_RECORD}')") == 1
     assert "specific(gainBuild)" in copy
+    assert "selector: gainSelector," in copy
     assert "specific(params.GAIN_BUILD)" not in copy
