@@ -3,8 +3,10 @@ from typing import Any
 
 import pytest
 from lark.exceptions import VisitError
+from pytest_mock import MockerFixture
 
 from gpf.inmemory_storage.raw_variants import RawFamilyVariants
+from gpf.query_variants.attribute_queries import QUERY_PARSER
 from gpf.variants.variant import SummaryAllele, SummaryVariant
 
 build = RawFamilyVariants.summary_variant_filter_function
@@ -13,17 +15,20 @@ build = RawFamilyVariants.summary_variant_filter_function
 def make_variant(
     *alt_attributes: dict[str, Any] | None,
     ref_attributes: dict[str, Any] | None = None,
+    position: int = 10,
+    reference: str = "A",
+    alternative: str = "T",
 ) -> SummaryVariant:
-    """Build a variant at chr1:10 with a reference and one or more alts."""
+    """Build a variant on chr1 with a reference and one or more alts."""
     if not alt_attributes:
         alt_attributes = (None,)
     ref = SummaryAllele(
-        "chr1", 10, "A", None, summary_index=0, allele_index=0,
+        "chr1", position, reference, None, summary_index=0, allele_index=0,
         attributes=ref_attributes)
     alts = [
         SummaryAllele(
-            "chr1", 10, "A", "T", summary_index=0, allele_index=index,
-            attributes=attributes)
+            "chr1", position, reference, alternative,
+            summary_index=0, allele_index=index, attributes=attributes)
         for index, attributes in enumerate(alt_attributes, start=1)
     ]
     return SummaryVariant([ref, *alts])
@@ -40,6 +45,22 @@ def test_no_keyword_argument_returns_the_variant_with_the_alt() -> None:
 
     assert build()(sv) is sv
     assert matched_indexes(sv) == [1]
+
+
+def test_allele_filter_override_receives_default_variant_type() -> None:
+    class InspectingRawFamilyVariants(RawFamilyVariants):
+        @classmethod
+        def filter_summary_allele(
+            cls, allele: SummaryAllele, **kwargs: Any,
+        ) -> bool:
+            assert kwargs["variant_type"] is None
+            return super().filter_summary_allele(allele, **kwargs)
+
+    sv = make_variant()
+
+    result = InspectingRawFamilyVariants.summary_variant_filter_function()(sv)
+
+    assert result is sv
 
 
 def test_none_variant_returns_none() -> None:
@@ -178,25 +199,44 @@ def test_variant_type_matches_the_allele_type(
     assert (result is sv) is matches
 
 
-def test_variant_type_is_restored_after_each_variant() -> None:
-    filter_func = build(variant_type="sub")
-    first = make_variant()
-    second = SummaryVariant([
-        SummaryAllele("chr1", 20, "A", None, allele_index=0),
-        SummaryAllele("chr1", 20, "A", "T", allele_index=1),
-    ])
+def test_variant_type_builds_one_matcher_per_query(
+    mocker: MockerFixture,
+) -> None:
+    parse_query = mocker.spy(QUERY_PARSER, "parse")
+    first_query = build(variant_type="sub")
+    first_substitution = make_variant(position=10)
+    deletion = make_variant(position=20, reference="AT", alternative="A")
+    second_substitution = make_variant(position=30)
+    variants = [first_substitution, deletion, second_substitution]
 
-    assert filter_func(first) is first
-    assert filter_func(second) is second
+    results = [first_query(variant) for variant in variants]
+
+    assert results == [first_substitution, None, second_substitution]
+    assert [matched_indexes(variant) for variant in variants] == [[1], [], [1]]
+    parse_query.assert_called_once_with("sub")
+
+    next_substitution = make_variant()
+    second_result = build(variant_type="sub")(next_substitution)
+
+    assert second_result is next_substitution
+    assert matched_indexes(next_substitution) == [1]
+    assert parse_query.call_count == 2
+    parse_query.assert_called_with("sub")
 
 
-def test_bogus_variant_type_raises_after_the_svuid_is_seen() -> None:
+def test_invalid_variant_type_is_deferred_until_a_candidate_passes() -> None:
     seen: set[str] = set()
-    sv = make_variant()
+    rejected = make_variant()
+    accepted = make_variant(position=20)
+    filter_func = build(
+        seen=seen, variant_type="bogus", filter=lambda v: v is accepted)
 
+    assert filter_func(rejected) is None
+    assert seen == {rejected.svuid}
     with pytest.raises(VisitError):
-        build(seen=seen, variant_type="bogus")(sv)
-    assert seen == {sv.svuid}
+        filter_func(accepted)
+    assert seen == {rejected.svuid, accepted.svuid}
+    assert filter_func(accepted) is None
 
 
 # unknown keyword arguments

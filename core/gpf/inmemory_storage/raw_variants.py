@@ -525,8 +525,13 @@ class RawFamilyVariants(abc.ABC):
         """Return a filter function that checks the conditions in kwargs."""
         return_reference = kwargs.get("return_reference", False)
         seen = kwargs.get("seen", set())
+        variant_type = kwargs.get("variant_type")
+        allele_kwargs = (
+            {**kwargs, "variant_type": None} if variant_type is None else kwargs
+        )
 
         def filter_func(sv: SummaryVariant) -> SummaryVariant | None:
+            nonlocal allele_kwargs
             if sv is None:
                 return None
             if sv.svuid in seen:
@@ -536,26 +541,20 @@ class RawFamilyVariants(abc.ABC):
             if not cls.filter_summary_variant(sv, **kwargs):
                 return None
 
-            original_variant_type = None
-            variant_type_matcher = None
-            if kwargs.get("variant_type") is not None:
-                original_variant_type = kwargs["variant_type"]
+            if variant_type is not None and allele_kwargs is kwargs:
                 variant_type_matcher = transform_attribute_query_to_function(
-                    Allele.Type, original_variant_type,
+                    Allele.Type, variant_type,
                     Allele.TYPE_DISPLAY_NAME,
                 )
-
-            kwargs["variant_type"] = variant_type_matcher
+                allele_kwargs = {**kwargs, "variant_type": variant_type_matcher}
 
             alleles = sv.alleles
             alleles_matched = []
             for allele in alleles:
-                if cls.filter_summary_allele(allele, **kwargs):
+                if cls.filter_summary_allele(allele, **allele_kwargs):
                     if allele.allele_index == 0 and not return_reference:
                         continue
                     alleles_matched.append(allele.allele_index)
-
-            kwargs["variant_type"] = original_variant_type
 
             if not alleles_matched:
                 return None
