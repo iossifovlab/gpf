@@ -259,6 +259,10 @@ class VariantsDb:
         self.annotation_columns = self._collect_annotation_columns(
             annotation,
         )
+        self._annotation_types = {
+            attr.name: attr.get_value_type(aggregated=False)
+            for attr in annotation if not attr.internal
+        }
         self.storage_registry = storage_registry
 
         self.reload()
@@ -507,8 +511,18 @@ class VariantsDb:
             return None
 
         try:
+            backend_config = study_config
+            if (
+                genotype_storage.storage_type == "inmemory"
+                and "annotation_types" not in study_config.genotype_storage
+            ):
+                backend_config = study_config.copy()
+                backend_config.genotype_storage = Box({
+                    **study_config.genotype_storage,
+                    "annotation_types": self._annotation_types,
+                })
             genotype_storage.build_backend(
-                study_config, self.genome, self.gene_models,
+                backend_config, self.genome, self.gene_models,
             )
 
             return GenotypeDataStudy(

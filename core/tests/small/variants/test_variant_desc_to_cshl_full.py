@@ -28,12 +28,12 @@ def test_tandem_repeat_ins_gives_tr_while_short_form_gives_ins() -> None:
     Allele.Type.tandem_repeat_ins,
     Allele.Type.tandem_repeat_del,
 ])
-def test_tandem_repeat_with_missing_fields_prints_none(
+def test_tandem_repeat_with_missing_alternate_count_prints_question_mark(
     variant_type: Allele.Type,
 ) -> None:
     desc = VariantDesc(variant_type, 10)
 
-    assert desc.to_cshl_full() == "TR(NonexNone->None)"
+    assert desc.to_cshl_full() == "TR(NonexNone->?)"
 
 
 @pytest.mark.parametrize("variant_type,expected", [
@@ -108,13 +108,12 @@ def test_indel_type_with_three_bits_takes_small_insertion() -> None:
     assert desc.to_cshl_full() == "ins(X)"
 
 
-def test_position_type_raises_value_error() -> None:
+def test_position_type_displays_as_position_in_both_forms() -> None:
     desc = VariantDesc(Allele.Type.position, 10)
 
-    with pytest.raises(
-        ValueError, match=r"^unexpected variant type: Type\.position$",
-    ):
-        desc.to_cshl_full()
+    short, full = desc.to_cshl_short(), desc.to_cshl_full()
+
+    assert (short, full) == ("position", "position")
 
 
 def test_none_variant_type_raises_type_error() -> None:

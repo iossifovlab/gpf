@@ -253,6 +253,10 @@ variants_file = {
 
 genotype_storage_schema = {
     "id": {"type": "string"},
+    "annotation_types": {
+        "type": "dict",
+        "valuesrules": {"type": "string"},
+    },
     "files": {
         "type": "dict",
         "schema": {

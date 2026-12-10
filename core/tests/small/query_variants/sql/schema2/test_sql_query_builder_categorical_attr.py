@@ -56,16 +56,12 @@ def test_int_values_are_unquoted_equalities(
     assert cond.sql() == expected
 
 
-@pytest.mark.parametrize("values, expected", [
-    ([True, False], "sa.x = TRUE OR sa.x = FALSE"),
-    ([True, 2], "sa.x = TRUE OR sa.x = 2"),
-])
-def test_bool_values_pass_the_int_check(
-    values: list[int], expected: str,
-) -> None:
-    cond = SqlQueryBuilder._categorical_attr_filter("x", values)
-
-    assert cond.sql() == expected
+@pytest.mark.parametrize(
+    "values", [[True, False], [True, 2]], ids=["bools", "bool_and_int"],
+)
+def test_bool_values_raise_type_error(values: list[int]) -> None:
+    with pytest.raises(TypeError, match=r"^values must be all str or all int:"):
+        SqlQueryBuilder.categorical_attr([("x", values)])
 
 
 @pytest.mark.parametrize("values, message", [
@@ -76,7 +72,7 @@ def test_values_not_all_str_or_all_int_raise_type_error(
     values: Any, message: str,
 ) -> None:
     with pytest.raises(TypeError, match=message):
-        SqlQueryBuilder._categorical_attr_filter("x", values)
+        SqlQueryBuilder.categorical_attr([("x", values)])
 
 
 @pytest.mark.parametrize("attr, message", [

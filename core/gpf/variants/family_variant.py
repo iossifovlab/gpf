@@ -876,6 +876,9 @@ class FamilyVariant(SummaryVariant):
             self._zygosity_in_sexes = zygosity
         return self._zygosity_in_sexes
 
+    # Keep the family record signature because it serializes genotype data.
+    # Only summary allele records use the include_reference option.
+    # pylint: disable-next=arguments-differ
     def to_record(self) -> dict[str, Any]:  # type: ignore
         assert self.gt is not None
         return {

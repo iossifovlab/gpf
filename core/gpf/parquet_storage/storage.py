@@ -29,6 +29,9 @@ from gpf.query_variants.base_query_variants import (
     QueryVariants,
     QueryVariantsBase,
 )
+from gpf.query_variants.sql.schema2.sql_query_builder import (
+    CategoricalAttrFilterType,
+)
 from gpf.schema2_storage.schema2_import_storage import (
     Schema2ImportStorage,
 )
@@ -52,6 +55,10 @@ class ParquetLoaderVariants(QueryVariants):
     ) -> None:
         self.loader = ParquetLoader.load_from_dir(data_dir)
         super().__init__(self.loader.families)
+        self._categorical_column_types = dict(
+            line.split("|", 1)
+            for line in self.loader.meta.get("summary_schema", "").splitlines()
+        )
         self.reference_genome = reference_genome
         self.gene_models = gene_models
 
@@ -123,6 +130,7 @@ class ParquetLoaderVariants(QueryVariants):
                 effect_types=effect_types,
                 variant_type=variant_type,
                 real_attr_filter=real_attr_filter,
+                categorical_column_types=self._categorical_column_types,
                 ultra_rare=ultra_rare,
                 frequency_filter=frequency_filter,
                 return_reference=return_reference,
@@ -161,6 +169,7 @@ class ParquetLoaderVariants(QueryVariants):
         sexes: str | None = None,
         variant_type: str | None = None,
         real_attr_filter: RealAttrFilterType | None = None,
+        categorical_attr_filter: CategoricalAttrFilterType | None = None,
         ultra_rare: bool | None = None,
         frequency_filter: RealAttrFilterType | None = None,
         return_reference: bool | None = None,
@@ -180,6 +189,8 @@ class ParquetLoaderVariants(QueryVariants):
             sexes=sexes,
             variant_type=variant_type,
             real_attr_filter=real_attr_filter,
+            categorical_attr_filter=categorical_attr_filter,
+            categorical_column_types=self._categorical_column_types,
             ultra_rare=ultra_rare,
             frequency_filter=frequency_filter,
             return_reference=return_reference,

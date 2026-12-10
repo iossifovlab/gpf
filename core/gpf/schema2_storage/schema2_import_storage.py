@@ -44,10 +44,7 @@ from gpf.parquet.schema2.processing_pipeline import (
     VariantsLoaderBatchSource,
     VariantsLoaderSource,
 )
-from gpf.parquet.schema2.serializers import (
-    VariantsDataSerializer,
-    build_family_schema,
-)
+from gpf.parquet.schema2.serializers import build_family_schema
 from gpf.parquet.schema2.variants_parquet_writer import (
     Schema2VariantBatchConsumer,
     Schema2VariantConsumer,
@@ -192,15 +189,12 @@ class Schema2ImportStorage(ImportStorage):
         logger.debug("argv.rows: %s", row_group_size)
         annotation_pipeline = project.build_annotation_pipeline()
 
-        blob_serializer = VariantsDataSerializer.build_serializer()
-
         batch_size = project.get_processing_annotation_batch_size()
 
         writer = VariantsParquetWriter(
             out_dir=layout.study,
             annotation_schema=annotation_pipeline.get_attributes(),
             partition_descriptor=cls._get_partition_description(project),
-            blob_serializer=blob_serializer,
             bucket_index=bucket.index,
             row_group_size=row_group_size,
             include_reference=project.include_reference,

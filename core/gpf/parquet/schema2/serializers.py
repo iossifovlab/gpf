@@ -295,9 +295,13 @@ class VariantsDataSerializer(abc.ABC):
 
     @abc.abstractmethod
     def serialize_summary(
-        self, variant: SummaryVariant,
+        self, variant: SummaryVariant, *, include_reference: bool = False,
     ) -> bytes:
-        """Serialize a summary allele to a byte string."""
+        """Serialize a summary allele to a byte string.
+
+        With include_reference, the blob also holds the record of the
+        reference allele. The parquet writers pass their own flag.
+        """
 
     @abc.abstractmethod
     def deserialize_family_record(
@@ -327,9 +331,12 @@ class JsonVariantsDataSerializer(VariantsDataSerializer):
         return json.dumps(variant.to_record(), sort_keys=True).encode()
 
     def serialize_summary(
-        self, variant: SummaryVariant,
+        self, variant: SummaryVariant, *, include_reference: bool = False,
     ) -> bytes:
-        return json.dumps(variant.to_record(), sort_keys=True).encode()
+        return json.dumps(
+            variant.to_record(include_reference=include_reference),
+            sort_keys=True,
+        ).encode()
 
     def deserialize_family_record(
         self, data: bytes,

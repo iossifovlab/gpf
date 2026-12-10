@@ -428,11 +428,11 @@ class VariantsParquetWriter(AbstractContextManager):
                 }
                 summary_allele.update_attributes(extra_atts)
         summary_blobs_json = self.blob_serializer.serialize_summary(
-            summary_variant)
-        if self.include_reference:
-            stored_alleles = summary_variant.alleles
-        else:
-            stored_alleles = summary_variant.alt_alleles
+            summary_variant, include_reference=self.include_reference)
+        stored_alleles = (
+            summary_variant.alleles if self.include_reference
+            else summary_variant.alt_alleles
+        )
 
         for summary_allele in stored_alleles:
             seen_as_denovo = summary_allele.get_attribute("seen_as_denovo")

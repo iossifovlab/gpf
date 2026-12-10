@@ -7,6 +7,7 @@ import pytest
 from gpf.inmemory_storage.raw_variants import RawFamilyVariants
 from gpf.pedigrees.family import Family
 from gpf.pedigrees.loader import FamiliesLoader
+from gpf.variants.core import Allele
 from gpf.variants.variant import SummaryAllele
 
 from .test_raw_variants_filter_allele import PED1, make_allele
@@ -108,15 +109,24 @@ def test_empty_range_filter_accepts_the_allele(name: str) -> None:
     ({"af_allele_count": 0}, True),
     ({"af_allele_count": 1}, True),
     ({"af_allele_count": 2}, False),
-    ({"af_allele_count": None}, False),
+    ({"af_allele_count": None}, True),
     ({}, False),
 ])
-def test_ultra_rare_uses_the_range_zero_to_one(
+def test_ultra_rare_accepts_null_counts_and_counts_at_most_one(
     attributes: dict[str, Any], *, expected: bool,
 ) -> None:
     allele = make_summary_allele(attributes)
 
     assert filter_summary_allele(allele, ultra_rare=True) is expected
+
+
+def test_ultra_rare_accepts_a_duplication_with_a_null_count() -> None:
+    allele = SummaryAllele(
+        "chr1", 10, None, end_position=100, allele_index=1,
+        allele_type=Allele.Type.large_duplication,
+        attributes={"af_allele_count": None})
+
+    assert filter_summary_allele(allele, ultra_rare=True) is True
 
 
 @pytest.mark.parametrize("ultra_rare", [False, None, 0])

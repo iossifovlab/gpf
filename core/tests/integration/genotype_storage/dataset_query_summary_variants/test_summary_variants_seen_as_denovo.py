@@ -13,6 +13,7 @@ from gpf.genotype_storage.genotype_storage import GenotypeStorage
 from gpf.studies.study import GenotypeData
 from gpf.testing.alla_import import alla_gpf
 from gpf.testing.import_helpers import setup_dataset, vcf_study
+from gpf.variants.attributes import Status
 
 
 @pytest.fixture(scope="module")
@@ -47,6 +48,7 @@ def imported_dataset(
         chr1   6   .  A   T    .    .      .    GT     0/0 0/0 0/1 0/0
         chr1   7   .  A   T    .    .      .    GT     1/0 0/0 0/0 0/1
         chr1   8   .  A   T    .    .      .    GT     0/0 1/0 0/0 0/1
+        chr1   9   .  A   T    .    .      .    GT     0/0 0/0 0/1 0/0
         """)
     study1 = vcf_study(
         root_path,
@@ -77,6 +79,7 @@ def imported_dataset(
         chr1   6   .  A   T    .    .      .    GT     0/0 1/0 0/1 0/0
         chr1   7   .  A   T    .    .      .    GT     0/0 0/0 0/0 0/1
         chr1   8   .  A   T    .    .      .    GT     0/0 0/0 0/0 0/1
+        chr1   9   .  A   T    .    .      .    GT     0/1 0/0 0/0 0/1
         """)
 
     study2 = vcf_study(
@@ -112,3 +115,30 @@ def test_summary_variants_seen_as_denovo_single_allele(
     assert len(svs[0].alt_alleles) == 1
     aa = svs[0].alleles[1]
     assert aa.get_attribute("seen_as_denovo") == seen_as_denovo
+
+
+@pytest.mark.gs_inmemory
+def test_dataset_summary_queries_preserve_study_summaries(
+    imported_dataset: GenotypeData,
+) -> None:
+    regions = [Region("chr1", 9, 9)]
+    study1, study2 = imported_dataset.studies
+
+    def summary_attributes(study: GenotypeData) -> tuple[int, int, bool]:
+        variant, = study.query_summary_variants(regions=regions)
+        allele, = variant.alt_alleles
+        return (
+            allele.get_attribute("family_variants_count"),
+            allele.get_attribute("seen_in_status"),
+            allele.get_attribute("seen_as_denovo"),
+        )
+
+    affected = Status.affected.value
+    unaffected = Status.unaffected.value
+
+    first = summary_attributes(imported_dataset)
+    second = summary_attributes(imported_dataset)
+    study_summaries = summary_attributes(study1), summary_attributes(study2)
+
+    assert first == second == (2, affected | unaffected, True)
+    assert study_summaries == ((1, affected, True), (1, unaffected, False))

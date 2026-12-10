@@ -1,7 +1,15 @@
 # pylint: disable=W0621,C0114,C0116,W0212,W0613
 import pytest
 
-from gpf.variants.variant import VariantDetails
+from gpf.variants.variant import SummaryAllele, VariantDetails
+
+
+def test_explicit_empty_alternate_displays_deletion_length() -> None:
+    allele = SummaryAllele("1", 42, "ACT", "", allele_index=1)
+
+    description = allele.cshl_variant
+
+    assert description == "del(3)"
 
 
 @pytest.mark.parametrize(

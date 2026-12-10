@@ -65,6 +65,10 @@ variant IDs. The read-back checks the default unlimited query.
 
 ## Gotchas
 
+- **The read-back covers alternate alleles.** The fixture imports
+  alternate-only de novo records. The filtered frequency tests in
+  `core/tests/small/duckdb_storage/test_reference_allele_frequency.py`
+  cover reference allele attributes in DuckDB Parquet and in memory.
 - **Use `core/tests/small/tools/fixtures/`, not `web_e2e/gpf_e2e_instance/`.**
   The e2e instance's `grr-definition.yaml` reads the directory GRRs
   `/grr_sfari`, `/grr` and `/grr_seqpipe`, which exist only on the Jenkins

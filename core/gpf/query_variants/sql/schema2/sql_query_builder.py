@@ -814,7 +814,13 @@ class SqlQueryBuilder(QueryBuilderBase):
         attr: str,
         values: list[str] | list[int] | None,
     ) -> Condition:
-        """Create categorical attribute condition."""
+        """Create a condition for a categorical attribute.
+
+        Non-empty lists must contain all strings or all integers.
+        Booleans are invalid.
+        None matches a missing or null attribute, which SQL treats alike.
+        An empty list matches a present, non-null attribute.
+        """
         SqlQueryBuilder._check_attr_name(attr)
         if values is None:
             return condition(f"sa.{attr} IS NULL")
@@ -827,7 +833,7 @@ class SqlQueryBuilder(QueryBuilderBase):
                 f"sa.{attr} = {SqlQueryBuilder._string_literal(cast(str, v))}"
                 for v in values))
 
-        if all(isinstance(v, int) for v in values):
+        if all(isinstance(v, int) and not isinstance(v, bool) for v in values):
             return condition(" OR ".join(f"sa.{attr} = {v}" for v in values))
         raise TypeError(f"values must be all str or all int: {values}")
 

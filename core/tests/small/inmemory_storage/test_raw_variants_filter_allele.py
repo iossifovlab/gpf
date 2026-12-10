@@ -86,6 +86,62 @@ def test_alt_allele_passes_with_default_arguments(trio: Family) -> None:
     assert RawFamilyVariants.filter_allele(allele) is True
 
 
+@pytest.mark.parametrize(
+    "selection, expected",
+    [(None, True), ([], False), (["x"], False)],
+    ids=["null", "non-null", "selected"],
+)
+def test_categorical_constraint_treats_absent_attribute_as_null(
+    trio: Family, selection: list[str] | None, expected: bool,
+) -> None:
+    allele = make_allele(trio)
+
+    matches = RawFamilyVariants.filter_allele(
+        allele, categorical_attr_filter=[("label", selection)],
+    )
+
+    assert matches is expected
+
+
+@pytest.mark.parametrize(
+    "summary_label, family_label, selection, expected",
+    [
+        pytest.param(None, "x", None, True, id="summary-null"),
+        pytest.param(None, "x", ["x"], False, id="family-only-match"),
+        pytest.param("x", "y", ["x"], True, id="summary-value"),
+    ],
+)
+def test_categorical_constraint_uses_summary_attribute(
+    trio: Family, summary_label: str | None, family_label: str,
+    selection: list[str] | None, expected: bool,
+) -> None:
+    allele = make_allele(trio, attributes={"label": summary_label})
+    allele.update_attributes({"label": family_label})
+
+    matches = RawFamilyVariants.filter_allele(
+        allele, categorical_attr_filter=[("label", selection)],
+    )
+
+    assert matches is expected
+
+
+@pytest.mark.parametrize(
+    "selection, expected",
+    [(["A"], True), (None, False)],
+    ids=["selected", "null"],
+)
+def test_categorical_constraint_uses_reference_property(
+    trio: Family, selection: list[str] | None, expected: bool,
+) -> None:
+    allele = make_allele(trio)
+
+    matches = RawFamilyVariants.filter_allele(
+        allele, categorical_attr_filter=[("reference", selection)],
+    )
+
+    assert matches is expected
+
+
 def test_unknown_keyword_arguments_are_ignored(trio: Family) -> None:
     allele = make_allele(trio)
 
