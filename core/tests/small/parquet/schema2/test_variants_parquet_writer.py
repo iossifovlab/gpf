@@ -29,11 +29,17 @@ from gpf.variants_loaders.raw.loader import (
 )
 
 
-class LegacySummarySerializer(JsonVariantsDataSerializer):
-    """Serialize summaries with the original one-argument interface."""
+class PrefixSummarySerializer(JsonVariantsDataSerializer):
+    """Wrap the JSON summary blob and skip the base initializer."""
 
-    def serialize_summary(self, variant: SummaryVariant) -> bytes:
-        return b" " + super().serialize_summary(variant)
+    def __init__(self) -> None:  # pylint: disable=super-init-not-called
+        self.prefix = b" "
+
+    def serialize_summary(
+        self, variant: SummaryVariant, *, include_reference: bool = False,
+    ) -> bytes:
+        return self.prefix + super().serialize_summary(
+            variant, include_reference=include_reference)
 
 
 @pytest.fixture(params=["current", "deprecated"])
@@ -48,7 +54,7 @@ def include_reference(request: pytest.FixtureRequest) -> bool:
 
 @pytest.fixture
 def serializer_type() -> type[JsonVariantsDataSerializer]:
-    return LegacySummarySerializer
+    return PrefixSummarySerializer
 
 
 @pytest.fixture
@@ -84,7 +90,16 @@ def writer_with_explicit_serializer(
     )
 
 
-def test_writes_summary_with_legacy_serializer(
+def _saved_summary_blobs(tmp_path: pathlib.Path) -> dict[int, bytes]:
+    saved = pq.read_table(
+        tmp_path / "summary", columns=["allele_index", "summary_variant_data"])
+    return dict(zip(
+        saved["allele_index"].to_pylist(),
+        saved["summary_variant_data"].to_pylist(),
+        strict=True))
+
+
+def test_writer_passes_include_reference_to_a_custom_serializer(
     writer_with_explicit_serializer: (
         VariantsParquetWriter | VariantsParquetWriterDeprecated
     ),
@@ -92,18 +107,40 @@ def test_writes_summary_with_legacy_serializer(
     tmp_path: pathlib.Path,
     include_reference: bool,
 ) -> None:
-    expected_blob = LegacySummarySerializer().serialize_summary(sv)
+    writer_with_explicit_serializer.write_summary_variant(sv)
+    writer_with_explicit_serializer.close()
+
+    blobs = _saved_summary_blobs(tmp_path)
     expected_indexes = [0, 1] if include_reference else [1]
+    assert sorted(blobs) == expected_indexes
+    for blob in blobs.values():
+        assert blob.startswith(b" ")
+        records = JsonVariantsDataSerializer().deserialize_summary_record(
+            blob[1:])
+        assert [r["allele_index"] for r in records] == expected_indexes
+
+
+@pytest.mark.parametrize("include_reference", [True])
+@pytest.mark.parametrize("serializer_type", [JsonVariantsDataSerializer])
+def test_writer_stores_reference_record_through_a_spied_serializer(
+    writer_with_explicit_serializer: (
+        VariantsParquetWriter | VariantsParquetWriterDeprecated
+    ),
+    blob_serializer: JsonVariantsDataSerializer,
+    sv: SummaryVariant,
+    tmp_path: pathlib.Path,
+    mocker: pytest_mock.MockerFixture,
+) -> None:
+    spy = mocker.spy(blob_serializer, "serialize_summary")
 
     writer_with_explicit_serializer.write_summary_variant(sv)
     writer_with_explicit_serializer.close()
 
-    saved = pq.read_table(
-        tmp_path / "summary", columns=["allele_index", "summary_variant_data"])
-    assert sorted(saved["allele_index"].to_pylist()) == expected_indexes
-    assert saved["summary_variant_data"].to_pylist() == [
-        expected_blob,
-    ] * len(expected_indexes)
+    spy.assert_called_once_with(sv, include_reference=True)
+    for blob in _saved_summary_blobs(tmp_path).values():
+        records = JsonVariantsDataSerializer().deserialize_summary_record(
+            blob)
+        assert [r["allele_index"] for r in records] == [0, 1]
 
 
 @pytest.mark.parametrize("include_reference", [True])

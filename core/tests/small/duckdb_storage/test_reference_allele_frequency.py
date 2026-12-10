@@ -74,3 +74,22 @@ def test_frequency_filter_returns_reference_allele_with_its_frequency(
          v.matched_alleles_indexes, v.ref_allele.frequency)
         for v in variants
     ] == [("f1", "foo", 13, "G", "C", [0], 75.0)]
+
+
+@pytest.mark.gs_inmemory
+@pytest.mark.gs_duckdb_parquet
+def test_summary_frequency_filter_returns_reference_allele_with_frequency(
+    reference_study: GenotypeData,
+) -> None:
+    """Keep the matching summary reference allele and its frequency."""
+    variants = reference_study.query_summary_variants(
+        return_reference=True,
+        frequency_filter=[("af_allele_freq", (70.0, 80.0))],
+    )
+
+    assert [
+        (v.chromosome, v.position,
+         [(a.allele_index, a.frequency) for a in v.alleles
+          if a.allele_index in v.matched_alleles_indexes])
+        for v in variants
+    ] == [("foo", 13, [(0, 75.0)])]
