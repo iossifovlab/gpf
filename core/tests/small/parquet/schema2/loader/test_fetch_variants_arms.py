@@ -373,26 +373,26 @@ def test_fetch_variants_yields_a_repeated_index_again_without_families(
 
 @pytest.mark.parametrize("dropped_index, expected", [
     (0, [
-        (("chr1", 54), ["f1.1", "f1.3"]),
-        (("chr1", 119), ["f1.1"]),
-        (("chr1", 122), []),
+        (54, {}),
+        (119, {"f1.1": ["C"], "f1.3": ["G", "C"]}),
+        (122, {"f1.1": ["C"]}),
     ]),
     (1, [
-        (("chr1", 54), ["f1.1"]),
-        (("chr1", 119), ["f1.1"]),
-        (("chr1", 122), []),
+        (54, {"f1.1": ["C"]}),
+        (119, {}),
+        (122, {"f1.1": ["C"]}),
     ]),
     (2, [
-        (("chr1", 54), ["f1.1"]),
-        (("chr1", 119), ["f1.1", "f1.3"]),
-        (("chr1", 122), []),
+        (54, {"f1.1": ["C"]}),
+        (119, {"f1.1": ["C"], "f1.3": ["G", "C"]}),
+        (122, {}),
     ]),
 ])
-def test_fetch_variants_shifts_family_rows_after_a_missing_index(
+def test_fetch_variants_keeps_family_rows_at_their_summary_index(
     t4c8_study_nonpartitioned: str,
     tmp_path: pathlib.Path,
     dropped_index: int,
-    expected: list[tuple[SvKey, list[str]]],
+    expected: list[tuple[int, dict[str, list[str]]]],
 ) -> None:
     study = _copy_study(t4c8_study_nonpartitioned, tmp_path)
     path = study / "family" / "merged.parquet"
@@ -404,10 +404,37 @@ def test_fetch_variants_shifts_family_rows_after_a_missing_index(
     variants = list(loader.fetch_variants())
 
     assert [
-        ((sv.chromosome, sv.position), sorted(fv.family_id for fv in fvs))
+        (sv.position, {
+            fv.family_id: [fa.alternative for fa in fv.family_alt_alleles]
+            for fv in fvs
+        })
         for sv, fvs in variants
     ] == expected
-    # The shifted family rows are deserialized with the yielded summary
-    # variant, not with the summary variant that they belong to.
     assert all(
         fv.summary_variant is sv for sv, fvs in variants for fv in fvs)
+
+
+def test_empty_family_partition_preserves_later_family_rows(
+    t4c8_study_nonpartitioned: str,
+    tmp_path: pathlib.Path,
+) -> None:
+    study = _copy_study(t4c8_study_nonpartitioned, tmp_path)
+    path = study / "family" / "merged.parquet"
+    table = pq.read_table(path)
+    pq.write_table(table.filter(pc.field("summary_index") != 0), path)
+    pq.write_table(table.slice(0, 0), study / "family" / "empty.parquet")
+    loader = ParquetLoader.load_from_dir(str(study))
+
+    variants = list(loader.fetch_variants())
+
+    assert [
+        (sv.position, {
+            fv.family_id: [fa.alternative for fa in fv.family_alt_alleles]
+            for fv in fvs
+        })
+        for sv, fvs in variants
+    ] == [
+        (54, {}),
+        (119, {"f1.1": ["C"], "f1.3": ["G", "C"]}),
+        (122, {"f1.1": ["C"]}),
+    ]
