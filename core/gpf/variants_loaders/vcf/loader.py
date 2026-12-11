@@ -466,8 +466,8 @@ class SingleVcfLoader(VariantsGenotypesLoader):
         assert l_chrom_idx is not None
         assert r_chrom_idx is not None
 
-        if l_chrom_idx > r_chrom_idx:
-            return True
+        if l_chrom_idx != r_chrom_idx:
+            return l_chrom_idx > r_chrom_idx
         return lhs.pos > rhs.pos
 
     @staticmethod
@@ -489,6 +489,14 @@ class SingleVcfLoader(VariantsGenotypesLoader):
         self, vcf_variants: list[pysam.VariantRecord | None],
     ) -> pysam.VariantRecord | None:
         assert len(vcf_variants)
+        # Discard unsupported heads before merging retained sites. A skipped
+        # contig must not hide a shared site in one of the input files.
+        for variant in vcf_variants:
+            if variant is not None and \
+                    self._adjust_chrom(variant.chrom) \
+                    not in self.genome.chromosomes:
+                return variant
+
         min_index = 0
         for index in range(1, len(vcf_variants)):
             if vcf_variants[index] is None:
@@ -541,6 +549,12 @@ class SingleVcfLoader(VariantsGenotypesLoader):
     def _full_variants_iterator_impl(
         self, initial_summary_index: int = 0,
     ) -> Generator[tuple[SummaryVariant, list[FamilyVariant]], None, None]:
+        yield from self._full_variants_iterator_with_next_index(
+            initial_summary_index)
+
+    def _full_variants_iterator_with_next_index(
+        self, initial_summary_index: int,
+    ) -> Generator[tuple[SummaryVariant, list[FamilyVariant]], None, int]:
 
         summary_index = initial_summary_index
         for region in self.regions:
@@ -585,8 +599,9 @@ class SingleVcfLoader(VariantsGenotypesLoader):
 
                 if len(current_summary_variant.alt_alleles) > 127:
                     logger.warning(
-                        "more than 127 alternative alleles; "
-                        "some alleles will be skipped: %s",
+                        "variant has %s alternative alleles (more than 127); "
+                        "all alleles are retained: %s",
+                        len(current_summary_variant.alt_alleles),
                         current_summary_variant)
 
                 family_genotypes = VcfFamiliesGenotypes(
@@ -615,6 +630,9 @@ class SingleVcfLoader(VariantsGenotypesLoader):
                     vcf_variants, vcf_iterators,
                     vcf_iterator_idexes_to_advance)
                 summary_index += 1
+
+        # The batch loader receives the next index through yield from.
+        return summary_index  # ruff: ignore[return-in-generator]
 
     def _build_family_variants(
         self,
@@ -1021,14 +1039,9 @@ class VcfLoader(VariantsGenotypesLoader):
         summary_index = 0
         for vcf_loader in self.vcf_loaders:
             # pylint: disable=protected-access
-            iterator = vcf_loader._full_variants_iterator_impl(  # ruff: ignore[private-member-access]
+            iterator = vcf_loader._full_variants_iterator_with_next_index(  # ruff: ignore[private-member-access]
                 summary_index)
-            try:
-                for summary_variant, family_variants in iterator:
-                    yield summary_variant, family_variants
-                    summary_index += 1
-            except StopIteration:
-                pass
+            summary_index = yield from iterator
 
     @classmethod
     def parse_cli_arguments(
