@@ -1,9 +1,5 @@
 # pylint: disable=W0621,C0114,C0116,W0212,W0613
-"""Pin the iteration of DaeTransmittedLoader over summary and TOOMANY files.
-
-Some tests here pin odd behavior on purpose. #1518 tracks its fix, and
-that fix changes these tests.
-"""
+"""Check transmitted iteration over summary and TOOMANY files."""
 import logging
 from pathlib import Path
 
@@ -115,11 +111,10 @@ def _region_warnings(
     ]
 
 
-def test_missing_toomany_line_ends_the_iterator_in_one_region(
+def test_missing_toomany_line_fails_the_iterator_in_one_region(
     tmp_path: Path,
     gpf_instance: GPFInstance,
     families_data: FamiliesData,
-    caplog: pytest.LogCaptureFixture,
 ) -> None:
     loader = _build_loader(
         tmp_path,
@@ -128,11 +123,10 @@ def test_missing_toomany_line_ends_the_iterator_in_one_region(
         gpf_instance, families_data,
     )
 
-    with caplog.at_level(logging.DEBUG, logger=LOADER_LOGGER):
-        result = _collect(loader)
+    with pytest.raises(EOFError, match="bar:10") as error:
+        _collect(loader)
 
-    assert result == [("foo", 10, 0, ["f1"])]
-    assert _loader_records(caplog) == []
+    assert loader.toomany_filename in str(error.value)
 
 
 def test_complete_toomany_file_yields_every_summary_line(
@@ -156,11 +150,10 @@ def test_complete_toomany_file_yields_every_summary_line(
     ]
 
 
-def test_missing_toomany_line_ends_the_iterator_across_regions(
+def test_missing_toomany_line_fails_the_iterator_across_regions(
     tmp_path: Path,
     gpf_instance: GPFInstance,
     families_data: FamiliesData,
-    caplog: pytest.LogCaptureFixture,
 ) -> None:
     loader = _build_loader(
         tmp_path,
@@ -168,16 +161,18 @@ def test_missing_toomany_line_ends_the_iterator_across_regions(
         FOO_10_TOOMANY,
         gpf_instance, families_data,
     )
-    loader.reset_regions([Region("foo", 1, 100), Region("bar", 1, 100)])
+    loader.reset_regions([
+        Region("foo", 1, 100), Region("bar", 1, 100),
+        Region("foo", 1, 100),
+    ])
 
-    with caplog.at_level(logging.DEBUG, logger=LOADER_LOGGER):
-        result = _collect(loader)
+    with pytest.raises(EOFError, match="bar:10") as error:
+        _collect(loader)
 
-    assert result == [("foo", 10, 0, ["f1"])]
-    assert _loader_records(caplog) == []
+    assert loader.toomany_filename in str(error.value)
 
 
-def test_region_missing_from_toomany_file_ends_the_iterator(
+def test_region_missing_from_toomany_file_fails_the_iterator(
     tmp_path: Path,
     gpf_instance: GPFInstance,
     families_data: FamiliesData,
@@ -190,9 +185,10 @@ def test_region_missing_from_toomany_file_ends_the_iterator(
     )
     loader.reset_regions([Region("bar", 1, 100), Region("foo", 1, 100)])
 
-    result = _collect(loader)
+    with pytest.raises(EOFError, match="bar:10") as error:
+        _collect(loader)
 
-    assert result == []
+    assert loader.toomany_filename in str(error.value)
 
 
 def test_failed_summary_line_is_logged_and_keeps_the_summary_index(
@@ -249,7 +245,7 @@ def test_unknown_region_is_logged_and_the_next_region_is_yielded(
         "could not find region baz:1-100")
 
 
-def test_short_summary_line_drops_the_rest_of_its_region(
+def test_short_summary_line_is_skipped_with_a_warning(
     tmp_path: Path,
     gpf_instance: GPFInstance,
     families_data: FamiliesData,
@@ -269,8 +265,108 @@ def test_short_summary_line_drops_the_rest_of_its_region(
     with caplog.at_level(logging.WARNING, logger=LOADER_LOGGER):
         result = _collect(loader)
 
-    assert result == [("bar", 11, 0, ["f2"])]
-    warnings = _region_warnings(caplog)
+    assert result == [
+        ("foo", 11, 0, ["f1"]),
+        ("bar", 11, 1, ["f2"]),
+    ]
+    warnings = _loader_records(caplog)
     assert len(warnings) == 1
-    assert warnings[0].getMessage().startswith(
-        "could not find region foo:1-100")
+    assert warnings[0].levelno == logging.WARNING
+    assert "foo\t10\tsub(T->G)" in warnings[0].getMessage()
+    assert loader.summary_filename in warnings[0].getMessage()
+
+
+@pytest.mark.parametrize("short_summary", [
+    "foo 10 sub(T->G) TOOMANY\n",
+    "foo 10 sub(T->G)\n",
+    "foo 10\n",
+])
+def test_short_summary_keeps_companion_data_aligned(
+    tmp_path: Path,
+    gpf_instance: GPFInstance,
+    families_data: FamiliesData,
+    caplog: pytest.LogCaptureFixture,
+    short_summary: str,
+) -> None:
+    loader = _build_loader(
+        tmp_path,
+        short_summary
+        + "foo 11 sub(T->G) TOOMANY 300 6.07 588 98.00\n"
+        + BAR_11_SUMMARY,
+        FOO_10_TOOMANY
+        + "foo 11 sub(T->G) "
+        "f2:211/011:13||5||5/0||13||17/0||0||0\n",
+        gpf_instance, families_data,
+    )
+    loader.reset_regions([Region("foo", 1, 100), Region("bar", 1, 100)])
+
+    with caplog.at_level(logging.WARNING, logger=LOADER_LOGGER):
+        result = _collect(loader)
+
+    assert result == [
+        ("foo", 11, 0, ["f2"]),
+        ("bar", 11, 1, ["f2"]),
+    ]
+    warnings = _loader_records(caplog)
+    assert len(warnings) == 1
+    assert warnings[0].levelno == logging.WARNING
+    assert "\t".join(short_summary.split()) in warnings[0].getMessage()
+    assert loader.summary_filename in warnings[0].getMessage()
+
+
+def test_short_summary_preserves_companion_for_next_allele_at_same_locus(
+    tmp_path: Path,
+    gpf_instance: GPFInstance,
+    families_data: FamiliesData,
+) -> None:
+    loader = _build_loader(
+        tmp_path,
+        "foo 10\n" + FOO_10_SUMMARY
+        + "foo 11 sub(T->G) TOOMANY 300 6.07 588 98.00\n"
+        + BAR_11_SUMMARY,
+        FOO_10_TOOMANY
+        + "foo 11 sub(T->G) "
+        "f2:211/011:13||5||5/0||13||17/0||0||0\n",
+        gpf_instance, families_data,
+    )
+
+    result = _collect(loader)
+
+    assert result == [
+        ("foo", 10, 0, ["f1"]),
+        ("foo", 11, 1, ["f2"]),
+        ("bar", 11, 2, ["f2"]),
+    ]
+
+
+@pytest.mark.parametrize("short_summary", [
+    "foo 10\n",
+    "foo 10 sub(T->A)\n",
+    "foo 10 sub(T->A) TOOMANY\n",
+])
+def test_short_summary_consumes_own_companion_before_next_allele_at_same_locus(
+    tmp_path: Path,
+    gpf_instance: GPFInstance,
+    families_data: FamiliesData,
+    short_summary: str,
+) -> None:
+    loader = _build_loader(
+        tmp_path,
+        short_summary + FOO_10_SUMMARY
+        + "foo 11 sub(T->G) TOOMANY 300 6.07 588 98.00\n"
+        + BAR_11_SUMMARY,
+        "foo 10 sub(T->A) "
+        "f2:211/011:13||5||5/0||13||17/0||0||0\n"
+        + FOO_10_TOOMANY
+        + "foo 11 sub(T->G) "
+        "f2:211/011:13||5||5/0||13||17/0||0||0\n",
+        gpf_instance, families_data,
+    )
+
+    result = _collect(loader)
+
+    assert result == [
+        ("foo", 10, 0, ["f1"]),
+        ("foo", 11, 1, ["f2"]),
+        ("bar", 11, 2, ["f2"]),
+    ]
