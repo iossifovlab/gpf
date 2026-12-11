@@ -111,28 +111,36 @@ def test_zero_row_group_file_gives_empty_output_with_its_schema(
     assert not os.path.exists(in_file)
 
 
-def test_different_schemas_raise_without_log_and_keep_inputs(
+@pytest.mark.parametrize("row_group_size", [3, 50_000])
+def test_different_schemas_log_offending_file_and_keep_inputs(
     tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture,
+    row_group_size: int,
 ) -> None:
-    first = _write(tmp_path / "first.parquet", _table())
+    first = _write(tmp_path / "first.parquet", _table().slice(0, 1))
     second = _write(
         tmp_path / "second.parquet",
-        pa.table({"c": pa.array([1.0, 2.0, 3.0])}))
+        pa.table({"c": [1.0]}))
+    third = _write(tmp_path / "third.parquet", _table(3).slice(0, 1))
     out_file = str(tmp_path / "out.parquet")
 
     with caplog.at_level(logging.DEBUG, logger=LOGGER_NAME), \
-            pytest.raises(pa.ArrowInvalid, match="Schema at index 1"):
-        merge_parquets([first, second], out_file)
+            pytest.raises(pa.ArrowInvalid):
+        merge_parquets(
+            [first, second, third], out_file, row_group_size=row_group_size)
 
-    assert _messages(caplog, logging.ERROR) == []
+    assert _messages(caplog, logging.ERROR) == [
+        f"invalid chunk parquet file: {second}",
+    ]
     assert not os.path.exists(out_file)
     assert os.path.exists(first)
     assert os.path.exists(second)
+    assert os.path.exists(third)
 
 
-def test_compression_comes_from_last_file_with_row_group(
+def test_compression_comes_from_first_file_with_row_group(
     tmp_path: pathlib.Path,
 ) -> None:
+    empty = _write(tmp_path / "empty.parquet", schema=_table().schema)
     first = _write(
         tmp_path / "first.parquet", _table(),
         compression={"a": "zstd", "b": "none"})
@@ -140,12 +148,13 @@ def test_compression_comes_from_last_file_with_row_group(
         tmp_path / "second.parquet", _table(3), compression="gzip")
     out_file = str(tmp_path / "out.parquet")
 
-    merge_parquets([first, second], out_file)
+    merge_parquets([empty, first, second], out_file)
 
-    assert _column_compressions(out_file) == {"a": "GZIP", "b": "GZIP"}
+    assert _column_compressions(out_file) == {
+        "a": "ZSTD", "b": "UNCOMPRESSED"}
 
 
-def test_compression_leaves_out_uncompressed_columns(
+def test_later_uncompressed_columns_do_not_override_first_compression(
     tmp_path: pathlib.Path,
 ) -> None:
     first = _write(
@@ -158,7 +167,7 @@ def test_compression_leaves_out_uncompressed_columns(
     merge_parquets([first, second], out_file)
 
     assert _column_compressions(out_file) == {
-        "a": "ZSTD", "b": "UNCOMPRESSED"}
+        "a": "GZIP", "b": "GZIP"}
 
 
 def test_no_row_group_gives_snappy_and_default_version(
