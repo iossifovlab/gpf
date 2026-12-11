@@ -138,10 +138,13 @@ class MultiReader:
 
     @property
     def current_idx(self) -> tuple[int, int]:
-        if self._exhausted:
-            return (-1, -1)
-        return min(reader.current_idx for reader in self.readers
-                   if not reader.exhausted)
+        """Exclude readers exhausted by reading their current index."""
+        indices = []
+        for reader in self.readers:
+            idx = reader.current_idx
+            if not reader.exhausted:
+                indices.append(idx)
+        return min(indices, default=(-1, -1))
 
     def close(self) -> None:
         for reader in self.readers:
@@ -394,14 +397,15 @@ class ParquetLoader:
     ) -> list[FamilyVariant]:
         """Read the family variants of one summary variant.
 
-        Take the next family rows at or after ``sv_idx``, keep one row
+        Take the family rows matching ``sv_idx``, keep one row
         for each family and deserialize them with ``sv``.
         """
         fvs: list[dict] = []
         try:
             while sv_idx > family_reader.current_idx:
                 next(family_reader)
-            fvs = next(family_reader)
+            if sv_idx == family_reader.current_idx:
+                fvs = next(family_reader)
         except StopIteration:
             pass
 
