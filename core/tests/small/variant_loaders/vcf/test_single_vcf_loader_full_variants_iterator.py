@@ -17,7 +17,7 @@ from gpf.pedigrees.loader import FamiliesLoader
 from gpf.variants.attributes import Inheritance
 from gpf.variants.family_variant import FamilyAllele, FamilyVariant
 from gpf.variants.variant import SummaryVariant
-from gpf.variants_loaders.vcf.loader import SingleVcfLoader
+from gpf.variants_loaders.vcf.loader import SingleVcfLoader, VcfLoader
 
 LOGGER_NAME = "gpf.variants_loaders.vcf.loader"
 
@@ -97,7 +97,7 @@ def prefix_file(root_path: pathlib.Path) -> str:
     1      1   .  A   T   .    .      .    GT     0/0 0/0 0/1
     1      5   .  A   T   .    .      .    GT     0/1 0/0 0/0
     1      9   .  A   T   .    .      .    GT     0/0 0/0 1/1
-    2      3   .  G   {alts} . .      .    GT     0/0 0/0 0/1
+    2      3   .  G   {alts} . .      .    GT     0/0 0/0 0/130
     """))
 
 
@@ -162,6 +162,51 @@ def test_single_file_skips_chromosome_missing_from_genome(
         "chromosome chr3 not found in the reference genome")
 
 
+@pytest.mark.usefixtures("file_b")
+def test_batches_continue_after_the_last_emitted_summary_index(
+    ped_path: pathlib.Path, file_a: str,
+    genome: ReferenceGenome,
+) -> None:
+    loader = VcfLoader(
+        _families(ped_path),
+        [str(pathlib.Path(file_a).parent / "[vc].vcf.gz")],
+        genome, params={"vcf_vcsubst": "a;b"})
+
+    result = list(loader.full_variants_iterator())
+
+    assert [sv.summary_index for sv, _ in result] == [0, 1, 3, 4, 5, 6]
+
+
+@pytest.mark.parametrize("first_batch_rows, expected_indexes", [
+    (("chr1 1 . A T . . . GT 0/0 0/0 0/1\n"
+      "chr3 2 . A T . . . GT 0/0 0/0 0/1"), [0, 2]),
+    ("chr3 2 . A T . . . GT 0/0 0/0 0/1", [1]),
+])
+def test_batches_continue_after_trailing_skipped_records(
+    ped_path: pathlib.Path, tmp_path: pathlib.Path,
+    first_batch_rows: str, expected_indexes: list[int],
+) -> None:
+    genome = setup_genome(tmp_path / "genome.fa", ">chr1\nACGTACGT")
+    header = """
+    ##fileformat=VCFv4.2
+    ##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+    ##contig=<ID=chr1>
+    ##contig=<ID=chr3>
+    #CHROM POS ID REF ALT QUAL FILTER INFO FORMAT m1 d1 p1
+    """.rstrip()
+    setup_vcf(tmp_path / "a.vcf.gz", header + "\n" + first_batch_rows)
+    setup_vcf(tmp_path / "b.vcf.gz", header + """
+    chr1 3 . G T . . . GT 0/0 0/0 0/1
+    """)
+    loader = VcfLoader(
+        _families(ped_path), [str(tmp_path / "[vc].vcf.gz")],
+        genome, params={"vcf_vcsubst": "a;b"})
+
+    result = list(loader.full_variants_iterator())
+
+    assert [sv.summary_index for sv, _ in result] == expected_indexes
+
+
 def test_default_fill_mode_yields_no_family_variant_for_unknown_sample(
     ped_path: pathlib.Path, file_a: str, genome: ReferenceGenome,
 ) -> None:
@@ -191,17 +236,17 @@ def test_reference_fill_mode_fills_missing_sample_with_reference(
     assert [a.get_attribute("af_allele_count") for a in sv.alleles] == [3, 1]
 
 
-def test_two_files_merge_by_compare_order(
+def test_two_files_merge_retained_sites_in_header_order(
     ped_path: pathlib.Path, file_a: str, file_b: str,
     genome: ReferenceGenome,
 ) -> None:
     loader = _loader(ped_path, [file_a, file_b], genome)
 
-    result = list(loader._full_variants_iterator_impl())
+    result = list(loader.full_variants_iterator())
 
     assert _positions(result) == [
-        ("chr1", 1, 0), ("chr1", 3, 1), ("chr2", 3, 2),
-        ("chr1", 5, 3), ("chr2", 3, 5),
+        ("chr1", 1, 0), ("chr1", 3, 1), ("chr1", 5, 2),
+        ("chr2", 3, 4),
     ]
 
 
@@ -221,6 +266,34 @@ def test_two_files_shared_sample_takes_genotype_of_first_file(
     ]
 
 
+def test_merge_follows_header_with_chr2_before_chr1(
+    ped_path: pathlib.Path, tmp_path: pathlib.Path,
+    genome: ReferenceGenome,
+) -> None:
+    header = """
+    ##fileformat=VCFv4.2
+    ##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+    ##contig=<ID=chr2>
+    ##contig=<ID=chr1>
+    #CHROM POS ID REF ALT QUAL FILTER INFO FORMAT m1  d1  p1
+    """.rstrip()
+    first = setup_vcf(tmp_path / "first.vcf.gz", header + """
+    chr2   5   .  A   T   .    .      .    GT     0/0 0/0 0/1
+    chr1   9   .  A   T   .    .      .    GT     0/0 0/0 0/1
+    """)
+    second = setup_vcf(tmp_path / "second.vcf.gz", header + """
+    chr1   3   .  G   T   .    .      .    GT     0/0 0/0 0/1
+    chr1   9   .  A   T   .    .      .    GT     0/0 0/0 0/1
+    """)
+    loader = _loader(ped_path, [str(first), str(second)], genome)
+
+    result = list(loader.full_variants_iterator())
+
+    assert _positions(result) == [
+        ("chr2", 5, 0), ("chr1", 3, 1), ("chr1", 9, 2),
+    ]
+
+
 def test_initial_summary_index_shifts_indexes(
     ped_path: pathlib.Path, file_a: str, file_b: str,
     genome: ReferenceGenome,
@@ -229,7 +302,7 @@ def test_initial_summary_index_shifts_indexes(
 
     result = list(loader._full_variants_iterator_impl(10))
 
-    assert [sv.summary_index for sv, _ in result] == [10, 11, 12, 13, 15]
+    assert [sv.summary_index for sv, _ in result] == [10, 11, 12, 14]
 
 
 def test_region_limits_the_records(
@@ -367,29 +440,41 @@ def test_more_than_127_alt_alleles_warns_and_keeps_all(
         regions=[Region("chr2", 1, 5)], add_chrom_prefix="chr")
 
     with caplog.at_level(logging.WARNING, logger=LOGGER_NAME):
-        result = list(loader._full_variants_iterator_impl())
+        result = list(loader.full_variants_iterator())
 
+    sv, fvs = result[0]
+    assert [a.alternative for a in sv.alt_alleles] == [
+        "G" + "A" * i for i in range(1, 131)
+    ]
+    assert [a.allele_index for a in sv.alt_alleles] == list(range(1, 131))
+    assert len(fvs) == 1
+    assert _gt(fvs[0]) == [[0, 0, 0], [0, 0, 130]]
     assert len(_warnings(
         caplog,
-        "more than 127 alternative alleles; "
-        "some alleles will be skipped: ")) == 1
-    sv, fvs = result[0]
-    assert len(sv.alt_alleles) == 130
-    assert len(fvs) == 1
+        "variant has 130 alternative alleles (more than 127); "
+        "all alleles are retained: ")) == 1
 
 
-def test_no_127_warning_for_few_alt_alleles(
-    ped_path: pathlib.Path, prefix_file: str, genome: ReferenceGenome,
-    caplog: pytest.LogCaptureFixture,
+@pytest.mark.parametrize("alt_count", [1, 127])
+def test_no_threshold_warning_for_at_most_127_alt_alleles(
+    ped_path: pathlib.Path, tmp_path: pathlib.Path, genome: ReferenceGenome,
+    caplog: pytest.LogCaptureFixture, alt_count: int,
 ) -> None:
-    loader = _loader(
-        ped_path, [prefix_file], genome,
-        regions=[Region("chr1")], add_chrom_prefix="chr")
+    alts = ",".join("A" + "G" * i for i in range(1, alt_count + 1))
+    path = setup_vcf(tmp_path / "threshold.vcf.gz", f"""
+    ##fileformat=VCFv4.2
+    ##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+    ##contig=<ID=chr1>
+    #CHROM POS ID REF ALT QUAL FILTER INFO FORMAT m1  d1  p1
+    chr1   1   .  A   {alts} . .      .    GT     0/0 0/0 0/{alt_count}
+    """)
+    loader = _loader(ped_path, [str(path)], genome)
 
     with caplog.at_level(logging.WARNING, logger=LOGGER_NAME):
-        list(loader._full_variants_iterator_impl())
+        result = list(loader.full_variants_iterator())
 
-    assert _warnings(caplog, "more than 127 alternative alleles") == []
+    assert len(result[0][0].alt_alleles) == alt_count
+    assert _warnings(caplog, "") == []
 
 
 def test_default_denovo_mode_gives_possible_denovo(
