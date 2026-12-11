@@ -1,0 +1,117 @@
+{
+  "base_ref": "5dce57ae303a370add755efc8388487052df4692",
+  "base_sha": "5dce57ae303a370add755efc8388487052df4692",
+  "iterations_per_run": 2000,
+  "runs_per_side": 5,
+  "operation": "complete full_variants_iterator including TOOMANY",
+  "order": "base, head, repeated five times",
+  "memory_scope": "8 GB agent scope",
+  "packages": {
+    "gain-core": "2026.11.2.post1.dev53+g887f5187b.d20261210",
+    "numpy": "2.4.4",
+    "pysam": "0.24.0"
+  },
+  "runs": {
+    "base": [
+      {
+        "seconds": 3.6360357529483736,
+        "module_paths": {
+          "gpf.testing.alla_import": ".timing/roborev-fix-xTPfnk/core/gpf/testing/alla_import.py",
+          "gpf.pedigrees.loader": ".timing/roborev-fix-xTPfnk/core/gpf/pedigrees/loader.py",
+          "gpf.variants_loaders.dae.loader": ".timing/roborev-fix-xTPfnk/core/gpf/variants_loaders/dae/loader.py"
+        },
+        "checked_rows": 15
+      },
+      {
+        "seconds": 3.6256685940315947,
+        "module_paths": {
+          "gpf.testing.alla_import": ".timing/roborev-fix-xTPfnk/core/gpf/testing/alla_import.py",
+          "gpf.pedigrees.loader": ".timing/roborev-fix-xTPfnk/core/gpf/pedigrees/loader.py",
+          "gpf.variants_loaders.dae.loader": ".timing/roborev-fix-xTPfnk/core/gpf/variants_loaders/dae/loader.py"
+        },
+        "checked_rows": 15
+      },
+      {
+        "seconds": 3.6265808229800314,
+        "module_paths": {
+          "gpf.testing.alla_import": ".timing/roborev-fix-xTPfnk/core/gpf/testing/alla_import.py",
+          "gpf.pedigrees.loader": ".timing/roborev-fix-xTPfnk/core/gpf/pedigrees/loader.py",
+          "gpf.variants_loaders.dae.loader": ".timing/roborev-fix-xTPfnk/core/gpf/variants_loaders/dae/loader.py"
+        },
+        "checked_rows": 15
+      },
+      {
+        "seconds": 3.660908686928451,
+        "module_paths": {
+          "gpf.testing.alla_import": ".timing/roborev-fix-xTPfnk/core/gpf/testing/alla_import.py",
+          "gpf.pedigrees.loader": ".timing/roborev-fix-xTPfnk/core/gpf/pedigrees/loader.py",
+          "gpf.variants_loaders.dae.loader": ".timing/roborev-fix-xTPfnk/core/gpf/variants_loaders/dae/loader.py"
+        },
+        "checked_rows": 15
+      },
+      {
+        "seconds": 3.6413866409566253,
+        "module_paths": {
+          "gpf.testing.alla_import": ".timing/roborev-fix-xTPfnk/core/gpf/testing/alla_import.py",
+          "gpf.pedigrees.loader": ".timing/roborev-fix-xTPfnk/core/gpf/pedigrees/loader.py",
+          "gpf.variants_loaders.dae.loader": ".timing/roborev-fix-xTPfnk/core/gpf/variants_loaders/dae/loader.py"
+        },
+        "checked_rows": 15
+      }
+    ],
+    "head": [
+      {
+        "seconds": 3.607137310085818,
+        "module_paths": {
+          "gpf.testing.alla_import": "core/gpf/testing/alla_import.py",
+          "gpf.pedigrees.loader": "core/gpf/pedigrees/loader.py",
+          "gpf.variants_loaders.dae.loader": "core/gpf/variants_loaders/dae/loader.py"
+        },
+        "checked_rows": 15
+      },
+      {
+        "seconds": 3.6151197709841654,
+        "module_paths": {
+          "gpf.testing.alla_import": "core/gpf/testing/alla_import.py",
+          "gpf.pedigrees.loader": "core/gpf/pedigrees/loader.py",
+          "gpf.variants_loaders.dae.loader": "core/gpf/variants_loaders/dae/loader.py"
+        },
+        "checked_rows": 15
+      },
+      {
+        "seconds": 3.6487743119942024,
+        "module_paths": {
+          "gpf.testing.alla_import": "core/gpf/testing/alla_import.py",
+          "gpf.pedigrees.loader": "core/gpf/pedigrees/loader.py",
+          "gpf.variants_loaders.dae.loader": "core/gpf/variants_loaders/dae/loader.py"
+        },
+        "checked_rows": 15
+      },
+      {
+        "seconds": 3.6327644269913435,
+        "module_paths": {
+          "gpf.testing.alla_import": "core/gpf/testing/alla_import.py",
+          "gpf.pedigrees.loader": "core/gpf/pedigrees/loader.py",
+          "gpf.variants_loaders.dae.loader": "core/gpf/variants_loaders/dae/loader.py"
+        },
+        "checked_rows": 15
+      },
+      {
+        "seconds": 3.654269862920046,
+        "module_paths": {
+          "gpf.testing.alla_import": "core/gpf/testing/alla_import.py",
+          "gpf.pedigrees.loader": "core/gpf/pedigrees/loader.py",
+          "gpf.variants_loaders.dae.loader": "core/gpf/variants_loaders/dae/loader.py"
+        },
+        "checked_rows": 15
+      }
+    ]
+  },
+  "median_seconds": {
+    "base": 3.6360357529483736,
+    "head": 3.6327644269913435
+  },
+  "head_over_base": 0.999100304238104,
+  "limit": 1.05,
+  "passed": true
+}
