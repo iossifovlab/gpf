@@ -231,6 +231,10 @@ def vcf2cshl(
     tr_unit, tr_ref, tr_alt = tandem_repeat(ref, alt)
 
     if tr_unit is not None:
+        if ref == alt:
+            raise ValueError(
+                "Equal tandem-repeat alleles: "
+                f"position={pos}, reference={ref!r}, alternate={alt!r}")
 
         assert tr_ref is not None
         assert tr_alt is not None

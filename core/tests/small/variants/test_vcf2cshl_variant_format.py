@@ -5,6 +5,15 @@ from gpf.variants.core import Allele
 from gpf.variants.variant import tandem_repeat, trim_str_right_left, vcf2cshl
 
 
+def test_equal_tandem_repeat_error_identifies_input() -> None:
+    with pytest.raises(ValueError, match="Equal tandem-repeat") as error:
+        vcf2cshl(1, "AAAAAAAA", "AAAAAAAA")
+
+    assert str(error.value) == (
+        "Equal tandem-repeat alleles: "
+        "position=1, reference='AAAAAAAA', alternate='AAAAAAAA'")
+
+
 @pytest.mark.parametrize(
     "ref,alt,variant_type,pos,length", [
 
