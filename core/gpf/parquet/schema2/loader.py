@@ -373,6 +373,7 @@ class ParquetLoader:
                                         self.FAMILY_COLUMNS,
                                         batch_size=self.batch_size)
 
+            seen = set()
             for alleles in summary_reader:
                 rec = alleles[0]
                 if region is not None \
@@ -382,6 +383,9 @@ class ParquetLoader:
                     continue
 
                 sv_idx = (rec["bucket_index"], rec["summary_index"])
+                if sv_idx in seen:
+                    continue
+                seen.add(sv_idx)
                 sv = self._deserialize_summary_variant(
                     rec["summary_variant_data"])
 

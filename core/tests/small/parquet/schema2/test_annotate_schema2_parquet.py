@@ -6,7 +6,10 @@ from collections.abc import Generator
 from contextlib import redirect_stdout
 from datetime import datetime
 from glob import glob
+from itertools import groupby
+from operator import itemgetter
 
+import pyarrow.parquet as pq
 import pytest
 import pytest_mock
 from gain.annotation.position_score_annotator import PositionScoreAnnotator
@@ -19,6 +22,7 @@ from gain.genomic_resources.testing import (
     setup_pedigree,
     setup_vcf,
 )
+from gain.utils.regions import Region
 
 import gpf.parquet.schema2.annotate_schema2_parquet
 from gpf.gpf_instance import GPFInstance
@@ -539,6 +543,79 @@ def test_reannotate_parquet_merging(
     # check all variants present
     loader_result = ParquetLoader.load_from_dir(str(output_dir))
     assert len(list(loader_result.fetch_summary_variants())) == 6
+
+
+@pytest.mark.parametrize("region, positions, indices", [
+    (None, [4, 54, 90, 100, 119, 122], [0, 1, 2, 3, 4, 5]),
+    (Region("chr1", 95, 122), [90, 100, 119, 122], [2, 3, 4, 5]),
+])
+def test_reannotated_boundary_deletion_keeps_original_family_genotypes(
+    tmp_path: pathlib.Path,
+    t4c8_instance: GPFInstance,
+    t4c8_study_pedigree: str,
+    t4c8_project_config: dict,
+    *,
+    region: Region | None,
+    positions: list[int],
+    indices: list[int],
+) -> None:
+    root = pathlib.Path(t4c8_instance.dae_dir)
+    vcf = setup_vcf(tmp_path / "boundary.vcf.gz", textwrap.dedent("""
+    ##fileformat=VCFv4.2
+    ##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+    ##contig=<ID=chr1>
+    #CHROM POS ID REF ALT QUAL FILTER INFO FORMAT mom1 dad1 ch1 mom3 dad3 ch3
+    chr1 4 . T G,TA . . . GT 0/1 0/1 0/0 0/1 0/2 0/2
+    chr1 54 . T C . . . GT 0/1 0/0 0/1 0/0 0/0 0/0
+    chr1 90 . GNNNNNNNNATAAGGATGGGGC G . . . GT 0/1 0/1 0/1 0/1 0/1 0/1
+    chr1 100 . T G,TA . . . GT 0/1 0/1 0/0 0/2 0/2 0/0
+    chr1 119 . A G,C . . . GT 0/0 0/2 0/2 0/1 0/2 0/1
+    chr1 122 . A C,AC . . . GT 0/1 0/1 0/1 0/2 0/2 0/2
+    """))
+    vcf_study(
+        root, "boundary",
+        setup_pedigree(tmp_path / "boundary.ped", t4c8_study_pedigree),
+        [vcf], gpf_instance=t4c8_instance,
+        project_config_overwrite=t4c8_project_config,
+    )
+    original = ParquetLoader.load_from_dir(str(root / "work_dir/boundary"))
+    output = tmp_path / "out"
+
+    cli([
+        original.layout.study, str(root.parent / "new_annotation.yaml"),
+        "-o", str(output), "-w", str(tmp_path / "work"),
+        "--grr", str(root.parent / "grr.yaml"), "-j", "1",
+        "--region-size", "100", "-i", str(root / "gpf_instance.yaml"),
+    ])
+    reannotated = ParquetLoader.load_from_dir(str(output))
+    rows = pq.read_table(output / "summary/merged.parquet").to_pylist()
+    rows = [next(group) for _, group in groupby(
+        rows, key=itemgetter("bucket_index", "summary_index"))]
+    original_variants = list(original.fetch_variants(region))
+    result = list(reannotated.fetch_variants(region))
+
+    # The writer repeats the deletion after the variant at position 100.
+    assert [row["position"] for row in rows] == [4, 54, 90, 100, 90, 119, 122]
+    stored_keys = [(row["bucket_index"], row["summary_index"]) for row in rows]
+    assert stored_keys[2] == stored_keys[4]
+    expected_keys = [(100000, index) for index in indices]
+    assert [sv.position for sv, _ in original_variants] == positions
+    assert [
+        (sv.ref_allele.get_attribute("bucket_index"), sv.summary_index)
+        for sv, _ in original_variants
+    ] == expected_keys
+    assert [sv.position for sv, _ in result] == positions
+    assert [
+        (sv.ref_allele.get_attribute("bucket_index"), sv.summary_index)
+        for sv, _ in result
+    ] == expected_keys
+    assert [
+        {fv.family_id: fv.genotype for fv in fvs}
+        for _, fvs in result
+    ] == [
+        {fv.family_id: fv.genotype for fv in fvs}
+        for _, fvs in original_variants
+    ]
 
 
 def test_internal_attributes_reannotation(

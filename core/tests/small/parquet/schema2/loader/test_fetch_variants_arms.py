@@ -333,13 +333,32 @@ def test_empty_summary_group_gives_nothing(
     assert not result
 
 
-@pytest.fixture
+@pytest.fixture(params=[False, True], ids=[
+    "single-bucket", "shared-index-across-buckets",
+])
 def study_with_repeated_summary_index(
     t4c8_study_nonpartitioned: str,
     tmp_path: pathlib.Path,
+    request: pytest.FixtureRequest,
 ) -> str:
-    """Append the first summary row once more at the end of the file."""
+    """Repeat a key, optionally with another bucket reusing its index."""
     study = _copy_study(t4c8_study_nonpartitioned, tmp_path)
+    if request.param:
+        for kind in ("summary", "family"):
+            path = study / kind / "merged.parquet"
+            table = pq.read_table(path)
+            last_variant = pc.equal(table["summary_index"], 2)
+            table = table.set_column(
+                table.schema.get_field_index("bucket_index"), "bucket_index",
+                pc.if_else(last_variant,
+                           pc.add(table["bucket_index"], 1),
+                           table["bucket_index"]),
+            )
+            table = table.set_column(
+                table.schema.get_field_index("summary_index"), "summary_index",
+                pc.if_else(last_variant, 0, table["summary_index"]),
+            )
+            pq.write_table(table, path)
     path = study / "summary" / "merged.parquet"
     table = pq.read_table(path)
     pq.write_table(pa.concat_tables([table, table.slice(0, 1)]), path)
@@ -356,18 +375,19 @@ def test_fetch_summary_variants_yields_a_repeated_index_once(
     assert result == [("chr1", 54), ("chr1", 119), ("chr1", 122)]
 
 
-def test_fetch_variants_yields_a_repeated_index_again_without_families(
+def test_fetch_variants_yields_a_repeated_index_once_with_families(
     study_with_repeated_summary_index: str,
 ) -> None:
     loader = ParquetLoader.load_from_dir(study_with_repeated_summary_index)
 
     result = _variant_keys(loader)
+    summaries = _summary_keys(loader)
 
+    assert summaries == [("chr1", 54), ("chr1", 119), ("chr1", 122)]
     assert result == [
         (("chr1", 54), ["f1.1"]),
         (("chr1", 119), ["f1.1", "f1.3"]),
         (("chr1", 122), ["f1.1"]),
-        (("chr1", 54), []),
     ]
 
 
