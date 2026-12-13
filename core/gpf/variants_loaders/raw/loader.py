@@ -125,7 +125,7 @@ class CLIArgument:
         parser.add_argument(self.argument_name, **kwargs)  # type: ignore
 
     def build_option(
-        self, params: dict[str, str], *,
+        self, params: dict[str, Any], *,
         use_defaults: bool = False,
     ) -> str | None:
         """Build an option."""
@@ -133,9 +133,15 @@ class CLIArgument:
                 or self.destination is None \
                 or self.destination not in params:
             return None
+        value = params[self.destination]
+        if self.action in ("store_true", "store_false") and value is not None:
+            if value == self.default_value:
+                return None
+            if value == (self.action == "store_true"):
+                return self.argument_name
+            return None
         if not self.has_value:
             return self.argument_name
-        value = params[self.destination]
         if value is None:
             if not use_defaults or self.default_value is None:
                 return None
