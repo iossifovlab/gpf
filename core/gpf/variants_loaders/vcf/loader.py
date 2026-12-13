@@ -86,7 +86,8 @@ class VcfFamiliesGenotypes(FamiliesGenotypes):
                 tuple[int, int],
                 self.all_genotypes.get(person.sample_id) or
                 (fill_value, fill_value))
-            if len(sg) == 1:
+            is_haploid = len(sg) == 1
+            if is_haploid:
                 sg = (sg[0], -2)
             assert len(sg) == 2, (
                 family, person, sg)
@@ -94,9 +95,10 @@ class VcfFamiliesGenotypes(FamiliesGenotypes):
                 sg[0] if sg[0] is not None else -1,
                 sg[1] if sg[1] is not None else -1,
             )
-            if sg != (0, 0):
+            # Ignore the second slot only when we introduced haploid padding.
+            if sg != (0, 0) and not (is_haploid and sg[0] == 0):
                 all_reference = False
-            if sg != (-1, -1):
+            if sg != (-1, -1) and not (is_haploid and sg[0] == -1):
                 all_unknown = False
             if -1 in sg:
                 has_unknown = True
