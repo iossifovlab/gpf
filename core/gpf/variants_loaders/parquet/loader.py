@@ -20,23 +20,20 @@ class ParquetLoader(VariantsGenotypesLoader):
     ):
         self._subloader = Schema2Loader.load_from_dir(data_path)
 
-        all_paths = []
-        if regions is None:
-            for paths in self._subloader.get_summary_pq_filepaths():
-                all_paths.extend(paths)
-        else:
-            for region in regions:
-                for paths in self._subloader.get_summary_pq_filepaths(region):
-                    all_paths.extend(paths)
-
         super().__init__(
             self._subloader.families,
-            all_paths,
+            [],
             genome,
             regions=regions,
             expect_genotype=False,
             expect_best_state=True,
         )
+
+        all_paths = []
+        for region in self.regions:
+            for paths in self._subloader.get_summary_pq_filepaths(region):
+                all_paths.extend(paths)
+        self.filenames = list(dict.fromkeys(all_paths))
 
     @classmethod
     def _arguments(cls) -> list[CLIArgument]:

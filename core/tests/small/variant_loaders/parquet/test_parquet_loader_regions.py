@@ -129,10 +129,10 @@ chr1   122  .  A   C,AC .    .      .    GT     0/1  0/1  0/1 0/2  0/2  0/2
 
 def _relative_filenames(loader: ParquetLoader, study_path: str) -> list[str]:
     summary_dir = os.path.join(study_path, "summary")
-    return sorted(
+    return [
         os.path.relpath(filename, summary_dir)
         for filename in loader.filenames
-    )
+    ]
 
 
 def _positions(loader: ParquetLoader) -> list[int]:
@@ -180,13 +180,18 @@ def test_nonpartitioned_without_regions_reads_the_summary_file(
             [Region("chr1", 150, 200)], CHR1_1_FILES, [],
             id="one_region_second_bin"),
         pytest.param(
-            [Region("chr1", 1, 50), Region("chr1", 60, 80)],
-            sorted(CHR1_0_FILES * 2), [4],
-            id="two_regions_same_bin_repeat_files"),
+            [Region("chr1", 1, 50), Region("chr1", 50, 80)],
+            CHR1_0_FILES, [4, 54],
+            id="two_regions_same_bin_share_files"),
         pytest.param(
             [Region("chr1", 1, 50), Region("chr1", 150, 200)],
             sorted(CHR1_0_FILES + CHR1_1_FILES), [4],
             id="two_regions_two_bins"),
+        pytest.param(
+            [Region("chr1", 110, 130), Region("chr1", 1, 50),
+             Region("chr1", 50, 80)],
+            CHR1_1_FILES + CHR1_0_FILES, [119, 122, 4, 54],
+            id="reverse_bin_order_with_shared_files"),
     ],
 )
 def test_partitioned_regions_select_region_bin_files(
@@ -214,11 +219,11 @@ def test_partitioned_regions_select_region_bin_files(
             id="one_region"),
         pytest.param(
             [Region("chr1", 1, 60), Region("chr1", 100, 130)],
-            ["merged.parquet", "merged.parquet"], [54, 119, 122],
-            id="two_regions_repeat_the_file"),
+            ["merged.parquet"], [54, 119, 122],
+            id="two_regions_share_the_file"),
     ],
 )
-def test_nonpartitioned_regions_add_the_file_once_per_region(
+def test_nonpartitioned_regions_list_each_file_once(
     regions_instance: GPFInstance,
     nonpartitioned_study: str,
     regions: list[Region],
@@ -237,12 +242,18 @@ def test_nonpartitioned_regions_add_the_file_once_per_region(
     assert _positions(loader) == expected_positions
 
 
+@pytest.mark.parametrize("study_fixture", [
+    "partitioned_study", "nonpartitioned_study",
+])
 def test_empty_regions_give_no_files_and_no_variants(
     regions_instance: GPFInstance,
-    partitioned_study: str,
+    request: pytest.FixtureRequest,
+    study_fixture: str,
 ) -> None:
+    study_path = request.getfixturevalue(study_fixture)
+
     loader = ParquetLoader(
-        partitioned_study,
+        study_path,
         genome=regions_instance.reference_genome,
         regions=[],
     )
@@ -282,32 +293,48 @@ def test_nonpartitioned_region_outside_contigs_is_kept(
     assert _positions(loader) == []
 
 
-def test_nonpartitioned_hla_region_leaves_regions_but_keeps_its_file(
+@pytest.mark.parametrize("study_fixture, expected_files", [
+    ("partitioned_study", CHR1_1_FILES),
+    ("nonpartitioned_study", ["merged.parquet"]),
+])
+def test_mixed_hla_selection_lists_only_known_region_files(
     regions_instance: GPFInstance,
-    nonpartitioned_study: str,
+    request: pytest.FixtureRequest,
+    study_fixture: str,
+    expected_files: list[str],
 ) -> None:
+    study_path = request.getfixturevalue(study_fixture)
+
     loader = ParquetLoader(
-        nonpartitioned_study,
+        study_path,
         genome=regions_instance.reference_genome,
-        regions=[Region("HLA", 1, 60), Region("chr1", 100, 130)],
+        regions=[Region("HLA", 1, 60), Region("chr1", 110, 130)],
     )
 
-    assert _relative_filenames(loader, nonpartitioned_study) == [
-        "merged.parquet", "merged.parquet"]
-    assert loader.regions == [Region("chr1", 100, 130)]
+    assert _relative_filenames(loader, study_path) == expected_files
+    assert loader.regions == [Region("chr1", 110, 130)]
     assert _positions(loader) == [119, 122]
 
 
-def test_partitioned_hla_region_raises_key_error(
+@pytest.mark.parametrize("study_fixture", [
+    "partitioned_study", "nonpartitioned_study",
+])
+def test_hla_region_contributes_no_files(
     regions_instance: GPFInstance,
-    partitioned_study: str,
+    request: pytest.FixtureRequest,
+    study_fixture: str,
 ) -> None:
-    with pytest.raises(KeyError, match="HLA"):
-        ParquetLoader(
-            partitioned_study,
-            genome=regions_instance.reference_genome,
-            regions=[Region("HLA", 1, 50)],
-        )
+    study_path = request.getfixturevalue(study_fixture)
+
+    loader = ParquetLoader(
+        study_path,
+        genome=regions_instance.reference_genome,
+        regions=[Region("HLA", 1, 50)],
+    )
+
+    assert loader.filenames == []
+    assert not loader.regions
+    assert _positions(loader) == []
 
 
 def test_fetch_resets_regions_but_not_filenames(
