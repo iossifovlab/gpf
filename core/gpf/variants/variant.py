@@ -4,7 +4,9 @@ from __future__ import annotations
 import enum
 import itertools
 import logging
+import re
 from collections.abc import Callable
+from functools import lru_cache
 from typing import Any, cast
 
 import pysam
@@ -15,6 +17,25 @@ from gpf.variants import core
 from gpf.variants.attributes import TransmissionType
 
 logger = logging.getLogger(__name__)
+
+
+def _chromosome_sort_key(chromosome: str) -> tuple[Any, ...]:
+    """Compare ASCII digit runs numerically, with spelling as the tiebreaker."""
+    parts = re.split(r"([0-9]+)", chromosome)
+    return (
+        tuple(int(part) if index % 2 else part
+              for index, part in enumerate(parts)),
+        chromosome,
+    )
+
+
+@lru_cache(maxsize=1024)
+def _chromosome_less_than(left_chromosome: str, right_chromosome: str) -> bool:
+    """Cache name comparisons without retaining mutable variant objects."""
+    return (
+        _chromosome_sort_key(left_chromosome)
+        < _chromosome_sort_key(right_chromosome)
+    )
 
 
 # pylint: disable=too-many-return-statements
@@ -830,19 +851,19 @@ class SummaryVariant:
 
     def __lt__(self, other: Any) -> bool:
         if not isinstance(other, SummaryVariant):
-            return False
-        return (
-            self.chromosome <= other.chromosome
-            and self.position < other.position
-        )
+            return NotImplemented
+        first, second = self._chromosome, other._chromosome
+        if first == second:
+            return self.position < other.position
+        return _chromosome_less_than(first, second)
 
     def __gt__(self, other: Any) -> bool:
         if not isinstance(other, SummaryVariant):
-            return False
-        return (
-            self.chromosome >= other.chromosome
-            and self.position > other.position
-        )
+            return NotImplemented
+        first, second = self._chromosome, other._chromosome
+        if first == second:
+            return self.position > other.position
+        return _chromosome_less_than(second, first)
 
     def set_matched_alleles(self, alleles_indexes: list[int]) -> None:
         # pylint: disable=protected-access

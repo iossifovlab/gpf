@@ -666,6 +666,15 @@ class FamilyVariant(SummaryVariant):
         return self.summary_variant.chromosome
 
     @property
+    def _chromosome(self) -> str:
+        # SummaryVariant comparisons read the current backing chromosome.
+        return self.summary_variant.chromosome
+
+    @_chromosome.setter
+    def _chromosome(self, chrom: str) -> None:
+        self.summary_variant.chrom = chrom
+
+    @property
     def chrom(self) -> str:
         return self.summary_variant.chromosome
 
