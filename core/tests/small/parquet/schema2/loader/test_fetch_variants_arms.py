@@ -3,7 +3,7 @@
 import gc
 import pathlib
 import shutil
-from collections.abc import Iterable
+from collections.abc import Generator, Iterable
 from typing import Any, ClassVar
 
 import pyarrow as pa
@@ -47,6 +47,7 @@ class _SpyMultiReader(MultiReader):
     """Record each open and each close of a reader, in order."""
 
     events: ClassVar[list[tuple[str, int, str, int]]] = []
+    instances: ClassVar[list["_SpyMultiReader"]] = []
 
     def __init__(
         self,
@@ -61,6 +62,7 @@ class _SpyMultiReader(MultiReader):
         self.serial = sum(1 for e in self.events if e[0] == "open")
         super().__init__(dirs, columns, batch_size=batch_size)
         self.events.append(("open", self.serial, self.kind, len(dirs)))
+        self.instances.append(self)
 
     def close(self) -> None:
         self.events.append(("close", self.serial, self.kind, 0))
@@ -70,19 +72,18 @@ class _SpyMultiReader(MultiReader):
 @pytest.fixture
 def spy_reader(
     monkeypatch: pytest.MonkeyPatch,
-) -> type[_SpyMultiReader]:
+) -> Generator[type[_SpyMultiReader], None, None]:
     _SpyMultiReader.events = []
+    _SpyMultiReader.instances = []
     monkeypatch.setattr(
         gpf.parquet.schema2.loader, "MultiReader", _SpyMultiReader)
-    return _SpyMultiReader
+    yield _SpyMultiReader
+    _SpyMultiReader.instances.clear()
+    gc.collect()
 
 
 def _first_events(events: list[tuple[str, int, str, int]]) -> list[Any]:
-    """Keep each open and the first close of each reader.
-
-    ``__del__`` of a reader closes it a second time, at a moment that the
-    garbage collector chooses.
-    """
+    """Keep each open and the first close for group-order assertions."""
     closed: set[int] = set()
     result: list[Any] = []
     for action, reader_id, kind, n_files in events:
@@ -264,39 +265,58 @@ def test_fetch_summary_variants_closes_each_group_before_the_next(
     ]
 
 
-def test_fetch_variants_full_run_closes_each_reader_twice(
+def test_fetch_variants_full_run_closes_each_reader_once(
     t4c8_study_partitioned: str,
     spy_reader: type[_SpyMultiReader],
 ) -> None:
     loader = ParquetLoader.load_from_dir(t4c8_study_partitioned)
 
     list(loader.fetch_variants())
+
+    expected_events = [
+        ("open", 0, "summary", 4),
+        ("open", 1, "family", 7),
+        ("close", 0, "summary", 0),
+        ("close", 1, "family", 0),
+        ("open", 2, "summary", 2),
+        ("open", 3, "family", 3),
+        ("close", 2, "summary", 0),
+        ("close", 3, "family", 0),
+    ]
+    assert spy_reader.events == expected_events
+    assert all(
+        reader.pq_file.closed
+        for multi_reader in spy_reader.instances
+        for reader in multi_reader.readers
+    )
+
+    spy_reader.instances.clear()
     gc.collect()
 
-    opened = [e[1] for e in spy_reader.events if e[0] == "open"]
-    closes = [e[1] for e in spy_reader.events if e[0] == "close"]
-    assert len(opened) == 4
-    assert sorted(closes) == sorted(opened * 2)
+    assert spy_reader.events == expected_events
 
 
-def test_fetch_variants_closed_early_skips_the_explicit_close(
+def test_fetch_variants_closed_early_closes_files_immediately(
     t4c8_study_partitioned: str,
     spy_reader: type[_SpyMultiReader],
 ) -> None:
     loader = ParquetLoader.load_from_dir(t4c8_study_partitioned)
     iterator = loader.fetch_variants()
     next(iterator)
+    summary_reader, family_reader = spy_reader.instances
+    summary_files = [reader.pq_file for reader in summary_reader.readers]
+    family_files = [reader.pq_file for reader in family_reader.readers]
+    assert len(summary_files) == 4
+    assert len(family_files) == 7
+    files = summary_files + family_files
+    assert all(not pq_file.closed for pq_file in files)
 
     iterator.close()
-    del iterator
-    gc.collect()
 
-    # Only ``__del__`` closes each reader, once. A full run closes each
-    # reader twice. When ``__del__`` runs depends on the interpreter, so
-    # the test checks the count after ``gc.collect()``, not the moment.
     assert sorted(
         (e[1], e[2]) for e in spy_reader.events if e[0] == "close"
     ) == [(0, "summary"), (1, "family")]
+    assert all(pq_file.closed for pq_file in files)
 
 
 def test_fetch_variants_without_family_directory(

@@ -114,9 +114,11 @@ class MultiReader:
             Reader(path, columns, batch_size=batch_size)
             for path in dirs
         )
+        self._closed = False
 
     def __del__(self) -> None:
-        self.close()
+        if not self._closed:
+            self.close()
 
     def __iter__(self) -> "MultiReader":
         return self
@@ -149,6 +151,7 @@ class MultiReader:
     def close(self) -> None:
         for reader in self.readers:
             reader.close()
+        self._closed = True
 
 
 class ParquetLoader:
@@ -373,27 +376,28 @@ class ParquetLoader:
                                         self.FAMILY_COLUMNS,
                                         batch_size=self.batch_size)
 
-            seen = set()
-            for alleles in summary_reader:
-                rec = alleles[0]
-                if region is not None \
-                    and not region.intersects(Region(rec["chromosome"],
-                                                     rec["position"],
-                                                     rec["end_position"])):
-                    continue
+            try:
+                seen = set()
+                for alleles in summary_reader:
+                    rec = alleles[0]
+                    if region is not None \
+                        and not region.intersects(Region(rec["chromosome"],
+                                                         rec["position"],
+                                                         rec["end_position"])):
+                        continue
 
-                sv_idx = (rec["bucket_index"], rec["summary_index"])
-                if sv_idx in seen:
-                    continue
-                seen.add(sv_idx)
-                sv = self._deserialize_summary_variant(
-                    rec["summary_variant_data"])
+                    sv_idx = (rec["bucket_index"], rec["summary_index"])
+                    if sv_idx in seen:
+                        continue
+                    seen.add(sv_idx)
+                    sv = self._deserialize_summary_variant(
+                        rec["summary_variant_data"])
 
-                yield (sv, self._collect_family_variants(
-                    family_reader, sv_idx, sv))
-
-            summary_reader.close()
-            family_reader.close()
+                    yield (sv, self._collect_family_variants(
+                        family_reader, sv_idx, sv))
+            finally:
+                summary_reader.close()
+                family_reader.close()
 
     def _collect_family_variants(
         self,
