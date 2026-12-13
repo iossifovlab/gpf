@@ -18,7 +18,7 @@ From `core`, run the proofs in the prepared environment:
 
 ```bash
 timeout -k 30 540 uv run --no-sync pytest tests/small/variant_loaders/vcf
-timeout -k 30 540 uv run --no-sync python ../scripts/benchmark_vcf_family_genotypes.py --output ../scripts/benchmark_vcf_family_genotypes.json
+timeout -k 30 540 uv run --no-sync python ../scripts/benchmark_vcf_family_genotypes.py --base b39f400228f30be15ea9f075d94100e877458ebd --output ../scripts/benchmark_vcf_family_genotypes.json
 ```
 
 The VCF suite reported `164 passed, 1 skipped`.

@@ -107,7 +107,7 @@ def main() -> None:
     """Alternate local base and head and retain all passes and median ratios."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--base", default="origin/stack/1522/16-remove-unused-region-filter",
+        "--base", default="origin/stack/1522/17-classify-haploid-genotypes",
     )
     parser.add_argument("--output", type=pathlib.Path, required=True)
     args = parser.parse_args()

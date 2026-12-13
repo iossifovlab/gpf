@@ -217,13 +217,14 @@ def test_iterator_preserves_haploid_padding_in_mixed_family(
     assert best_state is None
 
 
-def test_triploid_genotype_fails_assert(family: Family) -> None:
+def test_triploid_genotype_reports_family_and_person(family: Family) -> None:
     gts = {"mom": (0, 0, 1), "dad": (0, 0), "ch": (0, 0)}
 
-    with pytest.raises(AssertionError) as excinfo:
+    with pytest.raises(ValueError, match=(
+        r"^Unsupported VCF genotype ploidy for family 'f1', "
+        r"person 'mom': \(0, 0, 1\)$"
+    )):
         _collect(family, gts)
-
-    assert excinfo.value.args[0] == (family, family.persons["mom"], (0, 0, 1))
 
 
 def test_list_genotypes_become_tuples(family: Family) -> None:

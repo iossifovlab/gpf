@@ -89,8 +89,12 @@ class VcfFamiliesGenotypes(FamiliesGenotypes):
             is_haploid = len(sg) == 1
             if is_haploid:
                 sg = (sg[0], -2)
-            assert len(sg) == 2, (
-                family, person, sg)
+            if len(sg) != 2:
+                raise ValueError(
+                    "Unsupported VCF genotype ploidy for family "
+                    f"{family.family_id!r}, "
+                    f"person {person.person_id!r}: {sg!r}",
+                )
             sg = (
                 sg[0] if sg[0] is not None else -1,
                 sg[1] if sg[1] is not None else -1,
