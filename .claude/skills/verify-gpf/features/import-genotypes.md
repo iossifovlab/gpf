@@ -65,6 +65,17 @@ variant IDs. The read-back checks the default unlimited query.
 
 ## Gotchas
 
+- **Summary-allele construction preserves caller records.** A
+  `transmission_type` argument overrides the record's value on the returned
+  allele and in its attributes, without changing the input record. A
+  record without `alternative` builds a position allele. The CLI read-back
+  checks the imported variants, but cannot observe changes to the caller's
+  dictionaries. Run the focused regression suite for those contracts:
+
+  ```bash
+  cd core && uv run --no-sync pytest -v tests/small/variants/test_summary_allele_from_record.py
+  ```
+
 - **The read-back covers alternate alleles.** The fixture imports
   alternate-only de novo records. The filtered frequency tests in
   `core/tests/small/duckdb_storage/test_reference_allele_frequency.py`

@@ -909,9 +909,6 @@ class SummaryVariantFactory:
             transmission_type: TransmissionType | None = None,
             attr_filter: set[str] | None = None) -> SummaryAllele:
         """Build a summary allele from a dictionary (record)."""
-        if transmission_type is not None:
-            record["transmission_type"] = transmission_type
-        alternative = record["alternative"]
         attributes = record
         if attr_filter:
             attributes = {
@@ -931,9 +928,11 @@ class SummaryVariantFactory:
         reference = record["reference"]
         alternative = record.get("alternative")
         allele_type = record.get("variant_type")
-        transmission_type = TransmissionType(
-            record.get("transmission_type", TransmissionType.transmitted),
-        )
+        effective_transmission = transmission_type
+        if effective_transmission is None:
+            effective_transmission = TransmissionType(
+                record.get("transmission_type", TransmissionType.transmitted),
+            )
 
         if position is not None and end_position is not None and \
                 reference is None and alternative is None and \
@@ -943,7 +942,7 @@ class SummaryVariantFactory:
         if allele_type is not None:
             allele_type = core.Allele.Type(allele_type)
 
-        return SummaryAllele(
+        allele = SummaryAllele(
             chrom,
             position,
             reference,
@@ -952,9 +951,12 @@ class SummaryVariantFactory:
             end_position=record.get("end_position"),
             allele_type=allele_type,
             allele_index=allele_index,
-            transmission_type=transmission_type,
+            transmission_type=effective_transmission,
             attributes=attributes,
         )
+        if transmission_type is not None:
+            allele.attributes["transmission_type"] = transmission_type
+        return allele
 
     @staticmethod
     def summary_variant_from_records(
