@@ -7,7 +7,6 @@ from typing import ClassVar
 import numpy as np
 import yaml
 from gain.utils.regions import Region
-from pyarrow import compute as pc
 from pyarrow import dataset as ds
 from pyarrow import parquet as pq
 
@@ -316,18 +315,6 @@ class ParquetLoader:
         self, region: Region | None = None,
     ) -> Generator[SummaryVariant, None, None]:
         """Iterate over summary variants."""
-        region_filter = None
-        if region is not None:
-            region_filter = pc.field("chromosome") == region.chrom
-            if region.start is not None:
-                region_filter = (
-                    region_filter & (pc.field("end_position") >= region.start)
-                )
-            if region.stop is not None:
-                region_filter = (
-                    region_filter & (pc.field("position") <= region.stop)
-                )
-
         for summary_paths in self.get_summary_pq_filepaths(region):
             if not summary_paths:
                 continue
