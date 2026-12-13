@@ -188,15 +188,15 @@ def test_unknown_chromosome_without_region_bins_gives_nothing(
 
 @pytest.mark.parametrize(
     "fetch", ["fetch_variants", "fetch_summary_variants"])
-def test_unknown_chromosome_with_region_bins_raises_at_first_next(
+def test_unknown_chromosome_with_region_bins_gives_nothing(
     t4c8_study_partitioned: str,
     fetch: str,
 ) -> None:
     loader = ParquetLoader.load_from_dir(t4c8_study_partitioned)
-    iterator = getattr(loader, fetch)(Region("chr2", 1, 200))
 
-    with pytest.raises(KeyError, match="chr2"):
-        next(iterator)
+    result = list(getattr(loader, fetch)(Region("chr2", 1, 200)))
+
+    assert result == []
 
 
 @pytest.mark.parametrize(

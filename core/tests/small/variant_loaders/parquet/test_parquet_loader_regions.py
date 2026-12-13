@@ -263,16 +263,25 @@ def test_empty_regions_give_no_files_and_no_variants(
     assert _positions(loader) == []
 
 
-def test_partitioned_region_outside_contigs_raises_key_error(
+@pytest.mark.parametrize("regions, expected_positions", [
+    ([Region("chr2", 1, 50)], []),
+    ([Region("chr2", 1, 50), Region("chr1", 1, 89)], [4, 54]),
+])
+def test_partitioned_regions_skip_unknown_contigs(
     regions_instance: GPFInstance,
     partitioned_study: str,
+    regions: list[Region],
+    expected_positions: list[int],
 ) -> None:
-    with pytest.raises(KeyError, match="chr2"):
-        ParquetLoader(
-            partitioned_study,
-            genome=regions_instance.reference_genome,
-            regions=[Region("chr2", 1, 50)],
-        )
+    loader = ParquetLoader(
+        partitioned_study,
+        genome=regions_instance.reference_genome,
+        regions=regions,
+    )
+
+    positions = _positions(loader)
+
+    assert positions == expected_positions
 
 
 def test_nonpartitioned_region_outside_contigs_is_kept(

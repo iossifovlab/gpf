@@ -253,6 +253,8 @@ class ParquetLoader:
         if region is None:
             region_bins = list(self.files_per_region.keys())
         else:
+            if region.chrom not in self.contigs:
+                return
             region_bins = [
                 ("region_bin", r)
                 for r in self.partition_descriptor.region_to_region_bins(

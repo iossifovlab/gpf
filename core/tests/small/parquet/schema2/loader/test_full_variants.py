@@ -146,6 +146,19 @@ def test_fetch_variants_odd_study(
     assert sum(len(fvs) for _, fvs in vs) == 9
 
 
+def test_partitioned_fetch_variants_skips_unknown_contig(
+    t4c8_study_partitioned: str,
+) -> None:
+    loader = ParquetLoader.load_from_dir(t4c8_study_partitioned)
+
+    unknown = list(loader.fetch_variants(Region("chrUnknown", 1, 89)))
+    known = list(loader.fetch_variants(Region("chr1", 1, 89)))
+
+    assert unknown == []
+    assert [sv.position for sv, _ in known] == [4, 54]
+    assert [len(fvs) for _, fvs in known] == [2, 2]
+
+
 def test_fetch_variants_pedigree_only(
     t4c8_study_pedigree_only: str,
 ) -> None:
