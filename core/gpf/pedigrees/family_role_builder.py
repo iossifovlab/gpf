@@ -269,15 +269,14 @@ class FamilyRoleBuilder:  # pylint: disable=too-few-public-methods
                     ) != Role.paternal_cousin:
                         self._set_person_role(cousin, Role.maternal_cousin)
 
-    def _find_parent_matings(self, parent: Person) -> list[Mating]:
+    def _find_parent_matings(
+        self, parent: Person, *, maternal: bool,
+    ) -> list[Mating]:
         matings = []
         for mating in self.family_matings.values():
-            if parent.sex == Sex.male:
-                if mating.dad_id == parent.person_id:
-                    matings.append(mating)
-            else:
-                if mating.mom_id == parent.person_id:
-                    matings.append(mating)
+            parent_id = mating.mom_id if maternal else mating.dad_id
+            if parent_id == parent.person_id:
+                matings.append(mating)
 
         return matings
 
@@ -299,13 +298,14 @@ class FamilyRoleBuilder:  # pylint: disable=too-few-public-methods
         if mom is not None:
             mom_mates = filter(
                 lambda x: x.dad_id != proband.dad_id,
-                self._find_parent_matings(mom),
+                self._find_parent_matings(mom, maternal=True),
             )
             for mating in mom_mates:
                 if mating.dad_id is None:
                     continue
-                step_dad = self.family.persons[mating.dad_id]
-                self._set_person_role(step_dad, Role.step_dad)
+                step_dad = self.family.persons.get(mating.dad_id)
+                if step_dad is not None:
+                    self._set_person_role(step_dad, Role.step_dad)
                 maternal_halfsiblings_ids = mating.children
                 for halfsibling_id in maternal_halfsiblings_ids:
                     halfsibling = self.family.persons[halfsibling_id]
@@ -321,13 +321,14 @@ class FamilyRoleBuilder:  # pylint: disable=too-few-public-methods
         if dad is not None:
             dad_mates = filter(
                 lambda x: x.mom_id != proband.mom_id,
-                self._find_parent_matings(dad),
+                self._find_parent_matings(dad, maternal=False),
             )
             for mating in dad_mates:
                 if mating.mom_id is None:
                     continue
-                step_mom = self.family.persons[mating.mom_id]
-                self._set_person_role(step_mom, Role.step_mom)
+                step_mom = self.family.persons.get(mating.mom_id)
+                if step_mom is not None:
+                    self._set_person_role(step_mom, Role.step_mom)
                 paternal_halfsiblings_ids = mating.children
                 for halfsibling_id in paternal_halfsiblings_ids:
                     halfsibling = self.family.persons[halfsibling_id]
