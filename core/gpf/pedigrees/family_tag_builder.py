@@ -98,7 +98,7 @@ def _has_nuclear_children(family: Family) -> bool:
 
 def _all_are_children_of(family: Family, mom: Person, dad: Person) -> bool:
     """Check that each person but the parents is a child of both."""
-    for person in family.persons.values():
+    for person in family.members_in_order:
         if person.person_id in {mom.person_id, dad.person_id}:
             continue
 
