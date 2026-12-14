@@ -3,13 +3,18 @@ from __future__ import annotations
 import abc
 import logging
 from collections.abc import Iterable
-from typing import Any, cast
+from typing import Any, ClassVar, cast
 
 from gain.genomic_resources.repository import GenomicResource
+from gain.genomic_resources.resource_config_model import (
+    BaseResourceConfig,
+    RequiredFilename,
+)
 from gain.genomic_resources.resource_implementation import (
     ResourceConfigValidationMixin,
     get_base_resource_schema,
 )
+from pydantic import BaseModel
 
 from gpf.enrichment_tool.event_counters import (
     EnrichmentResult,
@@ -17,6 +22,12 @@ from gpf.enrichment_tool.event_counters import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class EnrichmentBackgroundConfig(BaseResourceConfig, RequiredFilename):
+    """The resource config of an enrichment background with gene weights."""
+
+    name: str
 
 
 class BaseEnrichmentBackground(
@@ -70,6 +81,9 @@ class BaseEnrichmentResourceBackground(
     ResourceConfigValidationMixin,
 ):
     """Provides class for enrichment resource background models."""
+
+    resource_config_model: ClassVar[type[BaseModel] | None] = \
+        EnrichmentBackgroundConfig
 
     def __init__(
         self, resource: GenomicResource,

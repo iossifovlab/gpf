@@ -2,13 +2,18 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable
-from typing import Any, cast
+from typing import Any, ClassVar, cast
 
 import pandas as pd
 from gain.genomic_resources.repository import GenomicResource
+from gain.genomic_resources.resource_config_model import (
+    BaseResourceConfig,
+    RequiredFilename,
+)
 from gain.genomic_resources.resource_implementation import (
     get_base_resource_schema,
 )
+from pydantic import BaseModel
 from scipy import stats
 
 from gpf.enrichment_tool.base_enrichment_background import (
@@ -41,8 +46,15 @@ def poisson_test(observed: float, expected: float) -> float:
     return cast(float, min(p_value, 1.0))
 
 
+class SamochaBackgroundConfig(BaseResourceConfig, RequiredFilename):
+    """The resource config of a Samocha enrichment background."""
+
+
 class SamochaEnrichmentBackground(BaseEnrichmentResourceBackground):
     """Represents Samocha's enrichment background model."""
+
+    resource_config_model: ClassVar[type[BaseModel] | None] = \
+        SamochaBackgroundConfig
 
     def __init__(self, resource: GenomicResource):
         if resource.get_type() != "samocha_enrichment_background":
