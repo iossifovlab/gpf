@@ -1,4 +1,5 @@
 import logging
+from typing import cast
 from urllib.parse import urlparse
 
 import pyarrow as pa
@@ -75,7 +76,8 @@ def _collect_in_files_compression(
             if not fs.exists(path):
                 continue
 
-            parq_file = pq.ParquetFile(path)
+            with fs.open(path, "rb") as stream:
+                parq_file = pq.ParquetFile(stream)
             if parq_file.metadata.num_row_groups == 0:
                 continue
 
@@ -92,6 +94,7 @@ def _collect_in_files_compression(
                     if column_compression.upper() == "UNCOMPRESSED":
                         continue
                     compression[name] = column_compression
+            return compression
     return compression
 
 
@@ -172,6 +175,12 @@ def _merge_file_batches(
     flush even when an error stops the loop. The row count carries over
     from one input file to the next.
     """
+    # ParquetWriter keeps the Arrow schema, despite its stub's ParquetSchema.
+    output_schema = cast(pa.Schema, out_parquet.schema)
+    if not parq_file.schema_arrow.equals(output_schema):
+        raise pa.ArrowInvalid(
+            "Input schema differs from the output schema: "
+            f"{parq_file.schema_arrow} vs {output_schema}")
     batches_row_count = sum(batch.num_rows for batch in batches)
     for batch in parq_file.iter_batches():
         batches.append(batch)

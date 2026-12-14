@@ -1,5 +1,6 @@
 # pylint: disable=W0621,C0114,C0116,W0212
 import logging
+import os
 import pathlib
 import re
 from unittest.mock import MagicMock
@@ -8,7 +9,10 @@ import pytest
 import pytest_mock
 
 from gpf.parquet.schema2 import annotate_schema2_parquet
-from gpf.parquet.schema2.annotate_schema2_parquet import _setup_io_layouts
+from gpf.parquet.schema2.annotate_schema2_parquet import (
+    _resolve_output_dir,
+    _setup_io_layouts,
+)
 from gpf.parquet.schema2.loader import ParquetLoaderException
 from gpf.schema2_storage.schema2_layout import (
     Schema2DatasetLayout,
@@ -83,7 +87,7 @@ def test_missing_output_path_raises_before_any_file_system_call(
                         "create_schema2_dataset_layout")
 
     with pytest.raises(ValueError, match=r"^No output path was provided!$"):
-        _setup_io_layouts("in", output_path)  # type: ignore[arg-type]
+        _resolve_output_dir("in", output_path, in_place=False)
 
     getcwd.assert_not_called()
     exists.assert_not_called()
@@ -94,45 +98,96 @@ def test_missing_output_path_raises_before_any_file_system_call(
 @pytest.mark.parametrize("output_path", ["", None])
 def test_in_place_accepts_a_missing_output_path(
     workdir: pathlib.Path,
-    mocker: pytest_mock.MockerFixture,
     output_path: str | None,
 ) -> None:
-    mocker.patch.object(
-        annotate_schema2_parquet, "backup_schema2_study",
-        return_value=_layout(workdir / "in"),
-    )
+    input_dir = str(workdir / "in")
 
-    input_layout, output_layout = _setup_io_layouts(
-        "in", output_path, in_place=True)  # type: ignore[arg-type]
-
-    assert input_layout == _layout(workdir / "in")
-    assert output_layout == create_schema2_dataset_layout(str(workdir / "in"))
+    assert _resolve_output_dir(input_dir, output_path, in_place=True) == (
+        input_dir)
 
 
-@pytest.mark.parametrize(
-    ("input_path", "output_path"),
-    [("in", "out"), ("in/", "out/")],
-)
-def test_new_output_returns_layouts_of_absolute_paths(
-    workdir: pathlib.Path,
-    caplog: pytest.LogCaptureFixture,
-    input_path: str,
-    output_path: str,
+def _model_bind_mount(
+    monkeypatch: pytest.MonkeyPatch, source: pathlib.Path, mount: pathlib.Path,
 ) -> None:
-    with caplog.at_level(logging.DEBUG):
-        input_layout, output_layout = _setup_io_layouts(
-            input_path, output_path)
+    # Both names are real directories. The mount shares the source inode.
+    stat = os.stat
 
-    assert input_layout == create_schema2_dataset_layout(str(workdir / "in"))
-    assert output_layout == create_schema2_dataset_layout(
-        str(workdir / "out"))
-    assert input_layout.base_dir is None
-    assert output_layout.base_dir is None
-    assert not list(workdir.iterdir())
-    assert _warnings(caplog) == []
+    def mounted_stat(path, *args, **kwargs):
+        return stat(source if path in (mount, str(mount)) else path,
+                    *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", mounted_stat)
+
+
+def test_output_mount_with_same_directory_identity_is_rejected(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    study = tmp_path / "study"
+    alias = tmp_path / "mount"
+    study.mkdir()
+    alias.mkdir()
+    _model_bind_mount(monkeypatch, study, alias)
+
+    with pytest.raises(ValueError, match=r"input study.*--in-place"):
+        _resolve_output_dir(str(study), str(alias), in_place=False)
+
+
+@pytest.mark.parametrize("part", ["summary", "family"])
+def test_force_rejects_mounted_input_component(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, part: str,
+) -> None:
+    study = tmp_path / "study"
+    output = tmp_path / "out"
+    _make_dirs(study, STUDY_DIRS)
+    _make_dirs(output, STUDY_DIRS)
+    _model_bind_mount(monkeypatch, study / part, output / part)
+
+    with pytest.raises(ValueError, match="input study"):
+        _resolve_output_dir(str(study), str(output), in_place=False,
+                            force=True)
+
+
+def test_output_metadata_link_into_input_is_rejected(
+    tmp_path: pathlib.Path,
+) -> None:
+    study = tmp_path / "study"
+    output = tmp_path / "out"
+    _make_dirs(study, STUDY_DIRS)
+    output.mkdir()
+    (output / "meta").symlink_to(study / "meta", target_is_directory=True)
+
+    with pytest.raises(ValueError, match="input study"):
+        _resolve_output_dir(str(study), str(output), in_place=False)
+
+
+def test_force_rejects_output_component_containing_input(
+    tmp_path: pathlib.Path,
+) -> None:
+    study = tmp_path / "family"
+    _make_dirs(study, STUDY_DIRS)
+
+    with pytest.raises(ValueError, match="input study"):
+        _resolve_output_dir(str(study), str(tmp_path), in_place=False,
+                            force=True)
 
 
 # --- An output directory that exists, without force --------------------------
+
+
+def test_new_output_returns_layouts_without_creating_files(
+    workdir: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    input_dir = str(workdir / "in")
+    output_dir = _resolve_output_dir(input_dir, "out", in_place=False)
+
+    input_layout, output_layout = _setup_io_layouts(input_dir, output_dir)
+
+    assert input_layout == create_schema2_dataset_layout(input_dir)
+    assert output_layout == create_schema2_dataset_layout(str(workdir / "out"))
+    assert not list(workdir.iterdir())
+    assert _warnings(caplog) == []
 
 
 def test_existing_output_without_force_warns_and_keeps_files(
@@ -142,7 +197,8 @@ def test_existing_output_without_force_warns_and_keeps_files(
     _make_dirs(workdir / "out", STUDY_DIRS)
 
     with caplog.at_level(logging.WARNING):
-        _, output_layout = _setup_io_layouts("in", "out")
+        _, output_layout = _setup_io_layouts(
+            str(workdir / "in"), str(workdir / "out"))
 
     records = _warnings(caplog)
     assert len(records) == 1
@@ -161,7 +217,8 @@ def test_empty_output_without_force_warns_and_returns_layouts(
     (workdir / "out").mkdir()
 
     with caplog.at_level(logging.WARNING):
-        input_layout, output_layout = _setup_io_layouts("in", "out")
+        input_layout, output_layout = _setup_io_layouts(
+            str(workdir / "in"), str(workdir / "out"))
 
     assert len(_warnings(caplog)) == 1
     assert input_layout == create_schema2_dataset_layout(str(workdir / "in"))
@@ -176,7 +233,8 @@ def test_output_file_without_force_warns_and_returns_layouts(
     (workdir / "out").write_text("data")
 
     with caplog.at_level(logging.WARNING):
-        _, output_layout = _setup_io_layouts("in", "out")
+        _, output_layout = _setup_io_layouts(
+            str(workdir / "in"), str(workdir / "out"))
 
     records = _warnings(caplog)
     assert len(records) == 1
@@ -197,7 +255,7 @@ def test_existing_output_with_force_removes_the_study_data(
 
     with caplog.at_level(logging.WARNING):
         input_layout, output_layout = _setup_io_layouts(
-            "in", "out", force=True)
+            str(workdir / "in"), str(workdir / "out"), force=True)
 
     assert not list((workdir / "out").iterdir())
     assert _warnings(caplog) == []
@@ -206,70 +264,19 @@ def test_existing_output_with_force_removes_the_study_data(
         str(workdir / "out"))
 
 
-def test_empty_output_with_force_raises_file_not_found(
-    workdir: pathlib.Path,
-) -> None:
-    (workdir / "out").mkdir()
-
-    with pytest.raises(FileNotFoundError) as excinfo:
-        _setup_io_layouts("in", "out", force=True)
-
-    assert pathlib.Path(excinfo.value.filename) == (
-        workdir / "out" / "summary")
-
-
-def test_partial_output_with_force_loses_summary_and_meta_then_raises(
-    workdir: pathlib.Path,
-) -> None:
-    _make_dirs(workdir / "out", ("summary", "meta", "family"))
-
-    with pytest.raises(FileNotFoundError) as excinfo:
-        _setup_io_layouts("in", "out", force=True)
-
-    assert pathlib.Path(excinfo.value.filename) == (
-        workdir / "out" / "pedigree")
-    assert [p.name for p in (workdir / "out").iterdir()] == ["family"]
-
-
 def test_output_file_with_force_raises_not_a_directory(
     workdir: pathlib.Path,
 ) -> None:
     (workdir / "out").write_text("data")
 
     with pytest.raises(NotADirectoryError) as excinfo:
-        _setup_io_layouts("in", "out", force=True)
+        _setup_io_layouts(str(workdir / "in"), str(workdir / "out"), force=True)
 
     assert pathlib.Path(excinfo.value.filename) == (
         workdir / "out" / "summary")
 
 
-def test_same_input_and_output_with_force_removes_the_input_study(
-    workdir: pathlib.Path,
-) -> None:
-    _make_dirs(workdir / "study", STUDY_DIRS)
-
-    input_layout, output_layout = _setup_io_layouts(
-        "study", "study", force=True)
-
-    assert not list((workdir / "study").iterdir())
-    expected = create_schema2_dataset_layout(str(workdir / "study"))
-    assert input_layout == expected
-    assert output_layout == expected
-
-
 # --- In place -----------------------------------------------------------------
-
-
-def test_in_place_without_a_study_raises_parquet_loader_exception(
-    workdir: pathlib.Path,
-) -> None:
-    (workdir / "in").mkdir()
-
-    with pytest.raises(
-        ParquetLoaderException,
-        match=re.escape(f"No pedigree file exists in {workdir / 'in'}!"),
-    ):
-        _setup_io_layouts("in", "out", in_place=True)
 
 
 def test_in_place_ignores_output_path_and_force(
@@ -277,23 +284,33 @@ def test_in_place_ignores_output_path_and_force(
     mocker: pytest_mock.MockerFixture,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    _make_dirs(workdir / "other", STUDY_DIRS)
+    input_dir = str(workdir / "in")
+    other = workdir / "other"
+    _make_dirs(other, STUDY_DIRS)
     backup_layout = _layout(workdir / "in", summary="summary_20260101")
-    backup = mocker.patch.object(
-        annotate_schema2_parquet, "backup_schema2_study",
-        return_value=backup_layout,
-    )
+    mocker.patch.object(annotate_schema2_parquet, "backup_schema2_study",
+                        return_value=backup_layout)
 
-    with caplog.at_level(logging.WARNING):
-        input_layout, output_layout = _setup_io_layouts(
-            "in", "other", in_place=True, force=True)
+    input_layout, output_layout = _setup_io_layouts(
+        input_dir, str(other), in_place=True, force=True)
 
-    backup.assert_called_once_with(str(workdir / "in"))
     assert input_layout == backup_layout
-    assert output_layout == create_schema2_dataset_layout(str(workdir / "in"))
-    assert sorted(p.name for p in (workdir / "other").iterdir()) == sorted(
-        STUDY_DIRS)
+    assert output_layout == create_schema2_dataset_layout(input_dir)
+    assert {path.name for path in other.iterdir()} == set(STUDY_DIRS)
     assert _warnings(caplog) == []
+
+
+def test_in_place_without_a_study_raises_parquet_loader_exception(
+    workdir: pathlib.Path,
+) -> None:
+    (workdir / "in").mkdir()
+    input_dir = str(workdir / "in")
+
+    with pytest.raises(
+        ParquetLoaderException,
+        match=re.escape(f"No pedigree file exists in {workdir / 'in'}!"),
+    ):
+        _setup_io_layouts(input_dir, input_dir, in_place=True)
 
 
 @pytest.mark.usefixtures("workdir")
@@ -319,10 +336,11 @@ def test_in_place_backup_layout_without_summary_raises_after_backup(
         annotate_schema2_parquet, "backup_schema2_study",
         return_value=_layout(workdir / "in", summary=None),
     )
+    input_dir = str(workdir / "in")
 
     with pytest.raises(
             ValueError, match=r"^Invalid summary dir in input layout!$"):
-        _setup_io_layouts("in", "out", in_place=True)
+        _setup_io_layouts(input_dir, input_dir, in_place=True)
 
     backup.assert_called_once_with(str(workdir / "in"))
 
@@ -337,7 +355,7 @@ def test_input_layout_without_summary_raises(
 
     with pytest.raises(
             ValueError, match=r"^Invalid summary dir in input layout!$"):
-        _setup_io_layouts("in", "out")
+        _setup_io_layouts(str(workdir / "in"), str(workdir / "out"))
 
 
 def test_output_layout_without_summary_raises(
@@ -350,7 +368,7 @@ def test_output_layout_without_summary_raises(
 
     with pytest.raises(
             ValueError, match=r"^Invalid summary dir in output layout!$"):
-        _setup_io_layouts("in", "out")
+        _setup_io_layouts(str(workdir / "in"), str(workdir / "out"))
 
 
 def test_output_layout_without_family_raises(
@@ -363,7 +381,7 @@ def test_output_layout_without_family_raises(
 
     with pytest.raises(
             ValueError, match=r"^Invalid family dir in output layout!$"):
-        _setup_io_layouts("in", "out")
+        _setup_io_layouts(str(workdir / "in"), str(workdir / "out"))
 
 
 def test_input_summary_check_comes_before_output_checks(
@@ -378,7 +396,7 @@ def test_input_summary_check_comes_before_output_checks(
 
     with pytest.raises(
             ValueError, match=r"^Invalid summary dir in input layout!$"):
-        _setup_io_layouts("in", "out")
+        _setup_io_layouts(str(workdir / "in"), str(workdir / "out"))
 
 
 def test_output_summary_check_comes_before_output_family_check(
@@ -392,7 +410,7 @@ def test_output_summary_check_comes_before_output_family_check(
 
     with pytest.raises(
             ValueError, match=r"^Invalid summary dir in output layout!$"):
-        _setup_io_layouts("in", "out")
+        _setup_io_layouts(str(workdir / "in"), str(workdir / "out"))
 
 
 def test_patched_output_layout_in_existing_dir_without_force_still_checks(
@@ -407,6 +425,6 @@ def test_patched_output_layout_in_existing_dir_without_force_still_checks(
 
     with caplog.at_level(logging.WARNING), pytest.raises(
             ValueError, match=r"^Invalid family dir in output layout!$"):
-        _setup_io_layouts("in", "out")
+        _setup_io_layouts(str(workdir / "in"), str(workdir / "out"))
 
     assert len(_warnings(caplog)) == 1

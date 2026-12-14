@@ -1,6 +1,7 @@
 # pylint: disable=W0621,C0114,C0116,W0212,W0613,C0115
 import argparse
 import logging
+import shlex
 
 import pytest
 
@@ -124,29 +125,35 @@ def test_loader_cli_defaults_give_empty_text(
         loader_class.cli_defaults()) == ""
 
 
-FAMILIES_FLAG_TEXT = (
-    '--ped-no-role "True" --ped-tags "False" '
-    '--ped-no-tags "False" --ped-sep ","'
-)
-
-
-def test_families_loader_quotes_flag_values() -> None:
+def test_families_loader_emits_bare_flags_for_requested_values() -> None:
     params = {"ped_no_role": True, "ped_tags": False, "ped_sep": ","}
 
     result = FamiliesLoader.build_cli_arguments(params)
 
-    assert result == FAMILIES_FLAG_TEXT
+    assert result == '--ped-no-role --ped-no-tags --ped-sep ","'
 
 
-def test_families_loader_parser_rejects_quoted_flag_values(
-    capsys: pytest.CaptureFixture[str],
+def test_families_loader_generated_flags_round_trip_through_parser() -> None:
+    params = {"ped_no_role": True, "ped_tags": False, "ped_sep": ","}
+    parser = argparse.ArgumentParser()
+    FamiliesLoader.cli_arguments(parser)
+
+    generated = FamiliesLoader.build_cli_arguments(params)
+    parsed = parser.parse_args([*shlex.split(generated), "families.ped"])
+
+    assert parsed.ped_no_role is True
+    assert parsed.ped_tags is False
+    assert parsed.ped_sep == ","
+
+
+def test_families_loader_parser_defaults_round_trip_through_empty_text(
 ) -> None:
     parser = argparse.ArgumentParser()
-    FamiliesLoader.cli_arguments(parser, options_only=True)
+    FamiliesLoader.cli_arguments(parser)
+    defaults = vars(parser.parse_args(["families.ped"]))
 
-    with pytest.raises(SystemExit) as excinfo:
-        parser.parse_args(FAMILIES_FLAG_TEXT.replace('"', "").split())
+    generated = FamiliesLoader.build_cli_arguments(defaults)
+    parsed = parser.parse_args([*shlex.split(generated), "families.ped"])
 
-    assert excinfo.value.code == 2
-    assert "error: unrecognized arguments: True False False" in \
-        capsys.readouterr().err
+    assert generated == ""
+    assert vars(parsed) == defaults

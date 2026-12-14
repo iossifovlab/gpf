@@ -7,7 +7,6 @@ from typing import ClassVar
 import numpy as np
 import yaml
 from gain.utils.regions import Region
-from pyarrow import compute as pc
 from pyarrow import dataset as ds
 from pyarrow import parquet as pq
 
@@ -114,9 +113,11 @@ class MultiReader:
             Reader(path, columns, batch_size=batch_size)
             for path in dirs
         )
+        self._closed = False
 
     def __del__(self) -> None:
-        self.close()
+        if not self._closed:
+            self.close()
 
     def __iter__(self) -> "MultiReader":
         return self
@@ -138,14 +139,18 @@ class MultiReader:
 
     @property
     def current_idx(self) -> tuple[int, int]:
-        if self._exhausted:
-            return (-1, -1)
-        return min(reader.current_idx for reader in self.readers
-                   if not reader.exhausted)
+        """Exclude readers exhausted by reading their current index."""
+        indices = []
+        for reader in self.readers:
+            idx = reader.current_idx
+            if not reader.exhausted:
+                indices.append(idx)
+        return min(indices, default=(-1, -1))
 
     def close(self) -> None:
         for reader in self.readers:
             reader.close()
+        self._closed = True
 
 
 class ParquetLoader:
@@ -250,6 +255,8 @@ class ParquetLoader:
         if region is None:
             region_bins = list(self.files_per_region.keys())
         else:
+            if region.chrom not in self.contigs:
+                return
             region_bins = [
                 ("region_bin", r)
                 for r in self.partition_descriptor.region_to_region_bins(
@@ -308,18 +315,6 @@ class ParquetLoader:
         self, region: Region | None = None,
     ) -> Generator[SummaryVariant, None, None]:
         """Iterate over summary variants."""
-        region_filter = None
-        if region is not None:
-            region_filter = pc.field("chromosome") == region.chrom
-            if region.start is not None:
-                region_filter = (
-                    region_filter & (pc.field("end_position") >= region.start)
-                )
-            if region.stop is not None:
-                region_filter = (
-                    region_filter & (pc.field("position") <= region.stop)
-                )
-
         for summary_paths in self.get_summary_pq_filepaths(region):
             if not summary_paths:
                 continue
@@ -368,23 +363,28 @@ class ParquetLoader:
                                         self.FAMILY_COLUMNS,
                                         batch_size=self.batch_size)
 
-            for alleles in summary_reader:
-                rec = alleles[0]
-                if region is not None \
-                    and not region.intersects(Region(rec["chromosome"],
-                                                     rec["position"],
-                                                     rec["end_position"])):
-                    continue
+            try:
+                seen = set()
+                for alleles in summary_reader:
+                    rec = alleles[0]
+                    if region is not None \
+                        and not region.intersects(Region(rec["chromosome"],
+                                                         rec["position"],
+                                                         rec["end_position"])):
+                        continue
 
-                sv_idx = (rec["bucket_index"], rec["summary_index"])
-                sv = self._deserialize_summary_variant(
-                    rec["summary_variant_data"])
+                    sv_idx = (rec["bucket_index"], rec["summary_index"])
+                    if sv_idx in seen:
+                        continue
+                    seen.add(sv_idx)
+                    sv = self._deserialize_summary_variant(
+                        rec["summary_variant_data"])
 
-                yield (sv, self._collect_family_variants(
-                    family_reader, sv_idx, sv))
-
-            summary_reader.close()
-            family_reader.close()
+                    yield (sv, self._collect_family_variants(
+                        family_reader, sv_idx, sv))
+            finally:
+                summary_reader.close()
+                family_reader.close()
 
     def _collect_family_variants(
         self,
@@ -394,14 +394,15 @@ class ParquetLoader:
     ) -> list[FamilyVariant]:
         """Read the family variants of one summary variant.
 
-        Take the next family rows at or after ``sv_idx``, keep one row
+        Take the family rows matching ``sv_idx``, keep one row
         for each family and deserialize them with ``sv``.
         """
         fvs: list[dict] = []
         try:
             while sv_idx > family_reader.current_idx:
                 next(family_reader)
-            fvs = next(family_reader)
+            if sv_idx == family_reader.current_idx:
+                fvs = next(family_reader)
         except StopIteration:
             pass
 

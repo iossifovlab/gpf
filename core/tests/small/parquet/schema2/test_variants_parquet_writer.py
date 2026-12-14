@@ -6,13 +6,10 @@ import pathlib
 import pyarrow.parquet as pq
 import pytest
 import pytest_mock
-from gain.annotation.annotation_pipeline import AnnotationPipeline
-from gain.genomic_resources.repository import GenomicResourceRepo
 
 from gpf.parquet.partition_descriptor import (
     PartitionDescriptor,
 )
-from gpf.parquet.schema2.parquet_io import VariantsParquetWriterDeprecated
 from gpf.parquet.schema2.processing_pipeline import (
     VariantsLoaderBatchSource,
     VariantsLoaderSource,
@@ -42,11 +39,6 @@ class PrefixSummarySerializer(JsonVariantsDataSerializer):
             variant, include_reference=include_reference)
 
 
-@pytest.fixture(params=["current", "deprecated"])
-def writer_backend(request: pytest.FixtureRequest) -> str:
-    return str(request.param)
-
-
 @pytest.fixture(params=[False, True], ids=["alternate-only", "reference"])
 def include_reference(request: pytest.FixtureRequest) -> bool:
     return bool(request.param)
@@ -66,21 +58,11 @@ def blob_serializer(
 
 @pytest.fixture
 def writer_with_explicit_serializer(
-    writer_backend: str,
     include_reference: bool,
     blob_serializer: JsonVariantsDataSerializer,
     tmp_path: pathlib.Path,
-    t4c8_grr: GenomicResourceRepo,
-) -> VariantsParquetWriter | VariantsParquetWriterDeprecated:
+) -> VariantsParquetWriter:
     partition_descriptor = PartitionDescriptor()
-    if writer_backend == "deprecated":
-        return VariantsParquetWriterDeprecated(
-            str(tmp_path),
-            AnnotationPipeline(t4c8_grr),
-            partition_descriptor,
-            blob_serializer=blob_serializer,
-            include_reference=include_reference,
-        )
     return VariantsParquetWriter(
         tmp_path,
         annotation_schema=[],
@@ -100,9 +82,7 @@ def _saved_summary_blobs(tmp_path: pathlib.Path) -> dict[int, bytes]:
 
 
 def test_writer_passes_include_reference_to_a_custom_serializer(
-    writer_with_explicit_serializer: (
-        VariantsParquetWriter | VariantsParquetWriterDeprecated
-    ),
+    writer_with_explicit_serializer: VariantsParquetWriter,
     sv: SummaryVariant,
     tmp_path: pathlib.Path,
     include_reference: bool,
@@ -123,9 +103,7 @@ def test_writer_passes_include_reference_to_a_custom_serializer(
 @pytest.mark.parametrize("include_reference", [True])
 @pytest.mark.parametrize("serializer_type", [JsonVariantsDataSerializer])
 def test_writer_stores_reference_record_through_a_spied_serializer(
-    writer_with_explicit_serializer: (
-        VariantsParquetWriter | VariantsParquetWriterDeprecated
-    ),
+    writer_with_explicit_serializer: VariantsParquetWriter,
     blob_serializer: JsonVariantsDataSerializer,
     sv: SummaryVariant,
     tmp_path: pathlib.Path,
@@ -146,9 +124,7 @@ def test_writer_stores_reference_record_through_a_spied_serializer(
 @pytest.mark.parametrize("include_reference", [True])
 @pytest.mark.parametrize("serializer_type", [JsonVariantsDataSerializer])
 def test_reference_writer_uses_supplied_family_serializer(
-    writer_with_explicit_serializer: (
-        VariantsParquetWriter | VariantsParquetWriterDeprecated
-    ),
+    writer_with_explicit_serializer: VariantsParquetWriter,
     blob_serializer: JsonVariantsDataSerializer,
     study_1_loader: VariantsGenotypesLoader,
     tmp_path: pathlib.Path,
@@ -162,13 +138,8 @@ def test_reference_writer_uses_supplied_family_serializer(
     )
     variant = next(iter(VariantsLoaderSource(study_1_loader).fetch()))
 
-    if isinstance(writer_with_explicit_serializer, VariantsParquetWriter):
-        writer_with_explicit_serializer.write(variant)
-        writer_with_explicit_serializer.close()
-    else:
-        writer_with_explicit_serializer.write_dataset([
-            (variant.summary_variant, variant.family_variants),
-        ])
+    writer_with_explicit_serializer.write(variant)
+    writer_with_explicit_serializer.close()
 
     saved = pq.read_table(
         tmp_path / "family", columns=["family_variant_data"])
@@ -180,9 +151,7 @@ def test_reference_writer_uses_supplied_family_serializer(
 @pytest.mark.parametrize("include_reference", [True])
 @pytest.mark.parametrize("serializer_type", [JsonVariantsDataSerializer])
 def test_explicit_json_serializer_preserves_reference_attributes(
-    writer_with_explicit_serializer: (
-        VariantsParquetWriter | VariantsParquetWriterDeprecated
-    ),
+    writer_with_explicit_serializer: VariantsParquetWriter,
     sv: SummaryVariant,
     tmp_path: pathlib.Path,
 ) -> None:

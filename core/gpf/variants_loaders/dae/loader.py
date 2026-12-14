@@ -7,6 +7,7 @@ import warnings
 from collections.abc import Generator
 from contextlib import closing
 from dataclasses import dataclass
+from itertools import chain
 from typing import Any, BinaryIO, cast
 
 import fsspec
@@ -880,6 +881,10 @@ class DaeTransmittedFamiliesGenotypes(FamiliesGenotypes):
             yield fam, best_state, read_counts
 
 
+class _MissingDaeFamilyDataError(EOFError):
+    """A summary row requires unavailable TOOMANY family data."""
+
+
 class DaeTransmittedLoader(VariantsGenotypesLoader):
     """Loader for dae variants."""
 
@@ -1147,7 +1152,64 @@ class DaeTransmittedLoader(VariantsGenotypesLoader):
                     except ValueError:
                         toomany_iterator = iter([])
 
-                    for summary_line in summary_iterator:
+                    while (summary_line := next(
+                        summary_iterator, None,
+                    )) is not None:
+                        if len(summary_line) < len(summary_columns):
+                            logger.warning(
+                                "skipping short summary line: %s from %s",
+                                summary_line, self.summary_filename)
+                            short_rec = dict(zip(
+                                summary_columns, summary_line, strict=False))
+                            next_companion_variant = None
+                            if "cshl_variant" not in short_rec and (
+                                next_line := next(summary_iterator, None)
+                            ) is not None:
+                                summary_iterator = chain(
+                                    [next_line], summary_iterator)
+                                next_rec = dict(zip(
+                                    summary_columns, next_line, strict=False))
+                                # Without the allele, the companion may
+                                # belong to the next summary at this locus.
+                                next_companion_variant = (
+                                    next_rec.get("cshl_variant")
+                                    if (
+                                        next_rec.get("familyData") == "TOOMANY"
+                                        and all(
+                                            short_rec.get(key)
+                                            == next_rec.get(key)
+                                            for key in (
+                                                "chrom", "cshl_position")
+                                        )
+                                    )
+                                    else None
+                                )
+                            if short_rec.get(
+                                "familyData",
+                            ) in (None, "TOOMANY"):
+                                # A truncated row can lose the TOOMANY marker.
+                                # Match only fields retained in the short row.
+                                toomany_line = next(toomany_iterator, None)
+                                if toomany_line is not None:
+                                    toomany_rec = dict(zip(
+                                        toomany_columns, toomany_line,
+                                        strict=False))
+                                    if (
+                                        next_companion_variant is not None
+                                        and next_companion_variant
+                                        == toomany_rec.get("cshl_variant")
+                                    ) or any(
+                                        short_rec.get(key)
+                                        != toomany_rec.get(key)
+                                        for key in (
+                                            "chrom", "cshl_position",
+                                            "cshl_variant",
+                                        )
+                                        if key in short_rec
+                                    ):
+                                        toomany_iterator = chain(
+                                            [toomany_line], toomany_iterator)
+                            continue
                         rec = dict(
                             zip(summary_columns, summary_line, strict=True))
                         try:
@@ -1162,7 +1224,11 @@ class DaeTransmittedLoader(VariantsGenotypesLoader):
                             if family_data == "TOOMANY":
                                 toomany_line = next(toomany_iterator, None)
                                 if toomany_line is None:
-                                    return
+                                    raise _MissingDaeFamilyDataError(  # ruff: ignore[raise-within-try]
+                                        "missing required family data for "
+                                        f"{rec['chrom']}:"
+                                        f"{rec['cshl_position']} "
+                                        f"in {self.toomany_filename}")
                                 toomany_rec = dict(zip(
                                     toomany_columns, toomany_line,
                                     strict=True))
@@ -1182,6 +1248,8 @@ class DaeTransmittedLoader(VariantsGenotypesLoader):
 
                             yield summary_variant, family_variants
                             summary_index += 1
+                        except _MissingDaeFamilyDataError:
+                            raise
                         except Exception:  # pylint: disable=broad-except
                             logger.exception(
                                 "unable to process summary line: %s "

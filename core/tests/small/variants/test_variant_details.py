@@ -4,6 +4,15 @@ import pytest
 from gpf.variants.variant import SummaryAllele, VariantDetails
 
 
+def test_from_vcf_equal_tandem_repeat_error_identifies_input() -> None:
+    with pytest.raises(ValueError, match="Equal tandem-repeat") as error:
+        VariantDetails.from_vcf("1", 42, "ACACAC", "ACACAC")
+
+    assert str(error.value) == (
+        "Equal tandem-repeat alleles: "
+        "position=42, reference='ACACAC', alternate='ACACAC'")
+
+
 def test_explicit_empty_alternate_displays_deletion_length() -> None:
     allele = SummaryAllele("1", 42, "ACT", "", allele_index=1)
 

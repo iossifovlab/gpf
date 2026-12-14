@@ -151,12 +151,12 @@ def test_flag_builds_bare_option() -> None:
     assert result == "--flag"
 
 
-def test_flag_with_false_value_still_builds_bare_option() -> None:
+def test_store_true_flag_with_false_value_builds_no_option() -> None:
     argument = CLIArgument("--flag", has_value=False, action="store_true")
 
     result = argument.build_option({"flag": False})  # type: ignore[dict-item]
 
-    assert result == "--flag"
+    assert result is None
 
 
 def test_flag_with_none_value_still_builds_bare_option() -> None:

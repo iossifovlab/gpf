@@ -8,6 +8,7 @@ import os
 import pathlib
 import shutil
 import sys
+from contextlib import suppress
 from datetime import datetime
 from typing import Any
 
@@ -392,7 +393,9 @@ def _print_meta(loader: ParquetLoader) -> None:
         print()
 
 
-def _remove_data(path: str) -> None:
+def _study_components(
+    path: str, *, include_meta_file: bool = False,
+) -> tuple[pathlib.Path, ...]:
     data_layout = create_schema2_dataset_layout(path)
     assert data_layout.family is not None
     assert data_layout.summary is not None
@@ -402,23 +405,24 @@ def _remove_data(path: str) -> None:
     family = pathlib.Path(data_layout.family)
     summary = pathlib.Path(data_layout.summary)
 
-    shutil.rmtree(summary)
-    shutil.rmtree(meta)
+    parts = (summary, meta, pedigree, family)
+    if include_meta_file:
+        return *parts, pathlib.Path(data_layout.meta)
+    return parts
 
-    if pedigree.is_symlink():
-        pedigree.unlink()
-    else:
-        shutil.rmtree(pedigree)
 
-    if family.is_symlink():
-        family.unlink()
-    else:
-        shutil.rmtree(family)
+def _remove_data(path: str) -> None:
+    for component in _study_components(path):
+        with suppress(FileNotFoundError):
+            if component.is_symlink():
+                component.unlink()
+            else:
+                shutil.rmtree(component)
 
 
 def _setup_io_layouts(
-    input_path: str,
-    output_path: str,
+    input_dir: str,
+    output_dir: str,
     *,
     in_place: bool = False,
     force: bool = False,
@@ -429,12 +433,9 @@ def _setup_io_layouts(
     Additionally, carries out any transformations necessary to produce
     the layouts correctly, such as renaming, removing, etc.
     """
-    output_dir = _resolve_output_dir(
-        input_path, output_path, in_place=in_place)
-    input_dir = os.path.abspath(input_path)
-
     if in_place:
         input_layout = backup_schema2_study(input_dir)
+        output_dir = input_dir
     else:
         _prepare_existing_output_dir(output_dir, force=force)
         input_layout = create_schema2_dataset_layout(input_dir)
@@ -444,21 +445,63 @@ def _setup_io_layouts(
     return input_layout, output_layout
 
 
-def _resolve_output_dir(
-    input_path: str,
-    output_path: str,
-    *,
-    in_place: bool,
-) -> str:
-    """Return the absolute output directory of the tool.
+def _input_paths(component: pathlib.Path) -> set[pathlib.Path]:
+    """Include the links an annotated study needs to reach its data."""
+    paths: set[pathlib.Path] = set()
+    while True:
+        component = component.parent.resolve() / component.name
+        if component in paths or not component.is_symlink():
+            return paths | {component}
+        paths.add(component)
+        component = component.parent / component.readlink()
 
-    Reject a missing output path before any call to the file system.
-    """
+
+def _path_identity(path: pathlib.Path) -> tuple[int, int] | None:
+    try:
+        stat = path.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    return stat.st_dev, stat.st_ino
+
+
+def _resolve_output_dir(
+    input_dir: str, output_path: str | None, *, in_place: bool,
+    force: bool = False,
+) -> str:
+    """Choose the output directory before annotation can write any files."""
     if in_place:
-        return os.path.abspath(input_path)
+        return input_dir
     if not output_path:
         raise ValueError("No output path was provided!")
-    return os.path.abspath(output_path)
+    output_dir = os.path.realpath(output_path)
+    if (os.path.isdir(output_dir) and os.path.isdir(input_dir)
+            and os.path.samefile(output_dir, input_dir)):
+        raise ValueError(
+            "Output refers to the input study. Use --in-place to modify it.")
+    input_parts = _study_components(input_dir, include_meta_file=True)
+    protected = {path for part in input_parts for path in _input_paths(part)}
+    identities = {_path_identity(path) for path in protected} - {None}
+    for component in _study_components(output_dir, include_meta_file=not force):
+        # Forced cleanup unlinks the component itself. Ordinary writes
+        # follow an existing link into its target directory.
+        target = component if force else component.resolve()
+        if _path_identity(target) in identities or any(
+            part.is_relative_to(target) or target.is_relative_to(part)
+            for part in protected
+        ):
+            if (not force and component.is_symlink()
+                    and component.name in {"pedigree", "family"}
+                    and _path_identity(component) not in identities
+                    and not any(
+                        part.is_relative_to(component)
+                        or component.is_relative_to(part)
+                        for part in protected
+                    )):
+                raise ValueError(
+                    f"Output {output_dir} already holds an annotated study "
+                    "linked to this input. Use --force to replace the output.")
+            raise ValueError(f"Output {component} overlaps the input study.")
+    return output_dir
 
 
 def _prepare_existing_output_dir(output_dir: str, *, force: bool) -> None:
@@ -569,11 +612,23 @@ def cli(raw_args: list[str] | None = None) -> None:
 
     arg_parser = _build_argument_parser()
     args = vars(arg_parser.parse_args(raw_args))
-    input_dir = os.path.abspath(args["input"])
+    input_path = pathlib.Path(args["input"]).absolute()
+    # Resolve through the last "..", keeping later symlinks in the links
+    # we write to the output study.
+    for parent in (input_path, *input_path.parents):
+        if parent.name == "..":
+            input_path = parent.resolve() / input_path.relative_to(parent)
+            break
+    input_dir = str(input_path)
 
     if args["meta"]:
         _print_meta(ParquetLoader.load_from_dir(input_dir))
         return
+
+    if not args["dry_run"]:
+        args["output"] = _resolve_output_dir(
+            input_dir, args["output"], in_place=args["in_place"],
+            force=args["force"])
 
     context = build_cli_genomic_context(args)
     pipeline = get_pipeline_from_context(context)
@@ -597,7 +652,7 @@ def cli(raw_args: list[str] | None = None) -> None:
     cache_pipeline_resources(grr, running_pipeline)
 
     input_layout, output_layout = _setup_io_layouts(
-        args["input"],
+        input_dir,
         args["output"],
         in_place=args["in_place"],
         force=args["force"],

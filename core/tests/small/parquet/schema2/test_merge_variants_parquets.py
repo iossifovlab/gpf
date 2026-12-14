@@ -83,12 +83,13 @@ def test_merges_all_files_sorted_by_path(
     assert not (tmp_path / "b.parquet").exists()
 
 
-def test_each_call_emits_a_deprecation_warning_naming_dae(
+def test_each_call_emits_a_deprecation_warning_naming_replacement(
     tmp_path: pathlib.Path,
     part_desc: PartitionDescriptor,
 ) -> None:
     with pytest.deprecated_call(
-        match=r"Use dae\.parquet\.schema2\.merge_parquet_directory",
+        match=(r"Use gpf\.parquet\.schema2\.merge_parquet"
+               r"\.merge_parquet_directory"),
     ):
         merge_parquet.merge_variants_parquets(
             part_desc, str(tmp_path), PARTITION)
@@ -175,6 +176,23 @@ def test_leftover_output_is_dropped_from_the_inputs(
 
     assert input_names(spy) == [other]
     assert read_values(tmp_path / OUTPUT) == [1]
+
+
+def test_file_url_merge_preserves_output_with_only_current_parts(
+    tmp_path: pathlib.Path,
+    part_desc: PartitionDescriptor,
+) -> None:
+    output = tmp_path / OUTPUT
+    write_parquet(output, [7])
+    write_parquet(tmp_path / "a.parquet", [1])
+    write_parquet(tmp_path / "b.parquet", [2])
+
+    merge(part_desc, tmp_path.as_uri())
+
+    assert output.exists()
+    assert read_values(output) == [1, 2]
+    assert not (tmp_path / "a.parquet").exists()
+    assert not (tmp_path / "b.parquet").exists()
 
 
 def test_leftover_output_alone_gives_no_merge(

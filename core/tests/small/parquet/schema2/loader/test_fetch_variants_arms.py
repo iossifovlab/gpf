@@ -3,7 +3,7 @@
 import gc
 import pathlib
 import shutil
-from collections.abc import Iterable
+from collections.abc import Generator, Iterable
 from typing import Any, ClassVar
 
 import pyarrow as pa
@@ -47,6 +47,7 @@ class _SpyMultiReader(MultiReader):
     """Record each open and each close of a reader, in order."""
 
     events: ClassVar[list[tuple[str, int, str, int]]] = []
+    instances: ClassVar[list["_SpyMultiReader"]] = []
 
     def __init__(
         self,
@@ -61,6 +62,7 @@ class _SpyMultiReader(MultiReader):
         self.serial = sum(1 for e in self.events if e[0] == "open")
         super().__init__(dirs, columns, batch_size=batch_size)
         self.events.append(("open", self.serial, self.kind, len(dirs)))
+        self.instances.append(self)
 
     def close(self) -> None:
         self.events.append(("close", self.serial, self.kind, 0))
@@ -70,19 +72,18 @@ class _SpyMultiReader(MultiReader):
 @pytest.fixture
 def spy_reader(
     monkeypatch: pytest.MonkeyPatch,
-) -> type[_SpyMultiReader]:
+) -> Generator[type[_SpyMultiReader], None, None]:
     _SpyMultiReader.events = []
+    _SpyMultiReader.instances = []
     monkeypatch.setattr(
         gpf.parquet.schema2.loader, "MultiReader", _SpyMultiReader)
-    return _SpyMultiReader
+    yield _SpyMultiReader
+    _SpyMultiReader.instances.clear()
+    gc.collect()
 
 
 def _first_events(events: list[tuple[str, int, str, int]]) -> list[Any]:
-    """Keep each open and the first close of each reader.
-
-    ``__del__`` of a reader closes it a second time, at a moment that the
-    garbage collector chooses.
-    """
+    """Keep each open and the first close for group-order assertions."""
     closed: set[int] = set()
     result: list[Any] = []
     for action, reader_id, kind, n_files in events:
@@ -188,15 +189,15 @@ def test_unknown_chromosome_without_region_bins_gives_nothing(
 
 @pytest.mark.parametrize(
     "fetch", ["fetch_variants", "fetch_summary_variants"])
-def test_unknown_chromosome_with_region_bins_raises_at_first_next(
+def test_unknown_chromosome_with_region_bins_gives_nothing(
     t4c8_study_partitioned: str,
     fetch: str,
 ) -> None:
     loader = ParquetLoader.load_from_dir(t4c8_study_partitioned)
-    iterator = getattr(loader, fetch)(Region("chr2", 1, 200))
 
-    with pytest.raises(KeyError, match="chr2"):
-        next(iterator)
+    result = list(getattr(loader, fetch)(Region("chr2", 1, 200)))
+
+    assert result == []
 
 
 @pytest.mark.parametrize(
@@ -264,39 +265,58 @@ def test_fetch_summary_variants_closes_each_group_before_the_next(
     ]
 
 
-def test_fetch_variants_full_run_closes_each_reader_twice(
+def test_fetch_variants_full_run_closes_each_reader_once(
     t4c8_study_partitioned: str,
     spy_reader: type[_SpyMultiReader],
 ) -> None:
     loader = ParquetLoader.load_from_dir(t4c8_study_partitioned)
 
     list(loader.fetch_variants())
+
+    expected_events = [
+        ("open", 0, "summary", 4),
+        ("open", 1, "family", 7),
+        ("close", 0, "summary", 0),
+        ("close", 1, "family", 0),
+        ("open", 2, "summary", 2),
+        ("open", 3, "family", 3),
+        ("close", 2, "summary", 0),
+        ("close", 3, "family", 0),
+    ]
+    assert spy_reader.events == expected_events
+    assert all(
+        reader.pq_file.closed
+        for multi_reader in spy_reader.instances
+        for reader in multi_reader.readers
+    )
+
+    spy_reader.instances.clear()
     gc.collect()
 
-    opened = [e[1] for e in spy_reader.events if e[0] == "open"]
-    closes = [e[1] for e in spy_reader.events if e[0] == "close"]
-    assert len(opened) == 4
-    assert sorted(closes) == sorted(opened * 2)
+    assert spy_reader.events == expected_events
 
 
-def test_fetch_variants_closed_early_skips_the_explicit_close(
+def test_fetch_variants_closed_early_closes_files_immediately(
     t4c8_study_partitioned: str,
     spy_reader: type[_SpyMultiReader],
 ) -> None:
     loader = ParquetLoader.load_from_dir(t4c8_study_partitioned)
     iterator = loader.fetch_variants()
     next(iterator)
+    summary_reader, family_reader = spy_reader.instances
+    summary_files = [reader.pq_file for reader in summary_reader.readers]
+    family_files = [reader.pq_file for reader in family_reader.readers]
+    assert len(summary_files) == 4
+    assert len(family_files) == 7
+    files = summary_files + family_files
+    assert all(not pq_file.closed for pq_file in files)
 
     iterator.close()
-    del iterator
-    gc.collect()
 
-    # Only ``__del__`` closes each reader, once. A full run closes each
-    # reader twice. When ``__del__`` runs depends on the interpreter, so
-    # the test checks the count after ``gc.collect()``, not the moment.
     assert sorted(
         (e[1], e[2]) for e in spy_reader.events if e[0] == "close"
     ) == [(0, "summary"), (1, "family")]
+    assert all(pq_file.closed for pq_file in files)
 
 
 def test_fetch_variants_without_family_directory(
@@ -333,13 +353,32 @@ def test_empty_summary_group_gives_nothing(
     assert not result
 
 
-@pytest.fixture
+@pytest.fixture(params=[False, True], ids=[
+    "single-bucket", "shared-index-across-buckets",
+])
 def study_with_repeated_summary_index(
     t4c8_study_nonpartitioned: str,
     tmp_path: pathlib.Path,
+    request: pytest.FixtureRequest,
 ) -> str:
-    """Append the first summary row once more at the end of the file."""
+    """Repeat a key, optionally with another bucket reusing its index."""
     study = _copy_study(t4c8_study_nonpartitioned, tmp_path)
+    if request.param:
+        for kind in ("summary", "family"):
+            path = study / kind / "merged.parquet"
+            table = pq.read_table(path)
+            last_variant = pc.equal(table["summary_index"], 2)
+            table = table.set_column(
+                table.schema.get_field_index("bucket_index"), "bucket_index",
+                pc.if_else(last_variant,
+                           pc.add(table["bucket_index"], 1),
+                           table["bucket_index"]),
+            )
+            table = table.set_column(
+                table.schema.get_field_index("summary_index"), "summary_index",
+                pc.if_else(last_variant, 0, table["summary_index"]),
+            )
+            pq.write_table(table, path)
     path = study / "summary" / "merged.parquet"
     table = pq.read_table(path)
     pq.write_table(pa.concat_tables([table, table.slice(0, 1)]), path)
@@ -356,43 +395,44 @@ def test_fetch_summary_variants_yields_a_repeated_index_once(
     assert result == [("chr1", 54), ("chr1", 119), ("chr1", 122)]
 
 
-def test_fetch_variants_yields_a_repeated_index_again_without_families(
+def test_fetch_variants_yields_a_repeated_index_once_with_families(
     study_with_repeated_summary_index: str,
 ) -> None:
     loader = ParquetLoader.load_from_dir(study_with_repeated_summary_index)
 
     result = _variant_keys(loader)
+    summaries = _summary_keys(loader)
 
+    assert summaries == [("chr1", 54), ("chr1", 119), ("chr1", 122)]
     assert result == [
         (("chr1", 54), ["f1.1"]),
         (("chr1", 119), ["f1.1", "f1.3"]),
         (("chr1", 122), ["f1.1"]),
-        (("chr1", 54), []),
     ]
 
 
 @pytest.mark.parametrize("dropped_index, expected", [
     (0, [
-        (("chr1", 54), ["f1.1", "f1.3"]),
-        (("chr1", 119), ["f1.1"]),
-        (("chr1", 122), []),
+        (54, {}),
+        (119, {"f1.1": ["C"], "f1.3": ["G", "C"]}),
+        (122, {"f1.1": ["C"]}),
     ]),
     (1, [
-        (("chr1", 54), ["f1.1"]),
-        (("chr1", 119), ["f1.1"]),
-        (("chr1", 122), []),
+        (54, {"f1.1": ["C"]}),
+        (119, {}),
+        (122, {"f1.1": ["C"]}),
     ]),
     (2, [
-        (("chr1", 54), ["f1.1"]),
-        (("chr1", 119), ["f1.1", "f1.3"]),
-        (("chr1", 122), []),
+        (54, {"f1.1": ["C"]}),
+        (119, {"f1.1": ["C"], "f1.3": ["G", "C"]}),
+        (122, {}),
     ]),
 ])
-def test_fetch_variants_shifts_family_rows_after_a_missing_index(
+def test_fetch_variants_keeps_family_rows_at_their_summary_index(
     t4c8_study_nonpartitioned: str,
     tmp_path: pathlib.Path,
     dropped_index: int,
-    expected: list[tuple[SvKey, list[str]]],
+    expected: list[tuple[int, dict[str, list[str]]]],
 ) -> None:
     study = _copy_study(t4c8_study_nonpartitioned, tmp_path)
     path = study / "family" / "merged.parquet"
@@ -404,10 +444,37 @@ def test_fetch_variants_shifts_family_rows_after_a_missing_index(
     variants = list(loader.fetch_variants())
 
     assert [
-        ((sv.chromosome, sv.position), sorted(fv.family_id for fv in fvs))
+        (sv.position, {
+            fv.family_id: [fa.alternative for fa in fv.family_alt_alleles]
+            for fv in fvs
+        })
         for sv, fvs in variants
     ] == expected
-    # The shifted family rows are deserialized with the yielded summary
-    # variant, not with the summary variant that they belong to.
     assert all(
         fv.summary_variant is sv for sv, fvs in variants for fv in fvs)
+
+
+def test_empty_family_partition_preserves_later_family_rows(
+    t4c8_study_nonpartitioned: str,
+    tmp_path: pathlib.Path,
+) -> None:
+    study = _copy_study(t4c8_study_nonpartitioned, tmp_path)
+    path = study / "family" / "merged.parquet"
+    table = pq.read_table(path)
+    pq.write_table(table.filter(pc.field("summary_index") != 0), path)
+    pq.write_table(table.slice(0, 0), study / "family" / "empty.parquet")
+    loader = ParquetLoader.load_from_dir(str(study))
+
+    variants = list(loader.fetch_variants())
+
+    assert [
+        (sv.position, {
+            fv.family_id: [fa.alternative for fa in fv.family_alt_alleles]
+            for fv in fvs
+        })
+        for sv, fvs in variants
+    ] == [
+        (54, {}),
+        (119, {"f1.1": ["C"], "f1.3": ["G", "C"]}),
+        (122, {"f1.1": ["C"]}),
+    ]

@@ -108,8 +108,8 @@ def merge_parquet_directory(
 
 
 @deprecated(
-    "dae.parquet.schema2.merge_variants_parquet is deprecated. "
-    "Use dae.parquet.schema2.merge_parquet_directory instead.",
+    "gpf.parquet.schema2.merge_parquet.merge_variants_parquets is deprecated. "
+    "Use gpf.parquet.schema2.merge_parquet.merge_parquet_directory instead.",
 )
 def merge_variants_parquets(
     partition_descriptor: PartitionDescriptor,
@@ -133,15 +133,12 @@ def merge_variants_parquets(
         fs_utils.join(variants_dir, parquet_glob),
     ))
 
-    is_output_in_input = \
-        any(fn.endswith(output_parquet_file) for fn in parquet_files)
-    if is_output_in_input:
-        # a leftover file from a previous run. Remove from list of files.
-        # we use endswith instead of == because of path normalization
-        for i, filename in enumerate(parquet_files):
-            if filename.endswith(output_parquet_file):
-                parquet_files.pop(i)
-                break
+    # Glob results may omit the protocol of the output URL.
+    _, output_path = url_to_fs(output_parquet_file)
+    parquet_files = [
+        filename for filename in parquet_files
+        if url_to_fs(filename)[1] != output_path
+    ]
 
     if len(parquet_files) > 0:
         logger.info(

@@ -114,6 +114,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # Jenkinsfile and hard-fails when any of the three files is missing.
 COPY environment.yml dev-environment.yml ./
 COPY scripts/conda_env.py ./scripts/
+COPY scripts/benchmark_dae_transmitted.py scripts/benchmark_dae_transmitted.json ./scripts/
 COPY scripts/gain_core_conda_probe.sh ./scripts/
 COPY scripts/gain_core_pin_freshness.sh ./scripts/
 COPY scripts/gain_wheel_version.sh ./scripts/

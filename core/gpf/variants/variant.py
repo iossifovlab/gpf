@@ -4,7 +4,9 @@ from __future__ import annotations
 import enum
 import itertools
 import logging
+import re
 from collections.abc import Callable
+from functools import lru_cache
 from typing import Any, cast
 
 import pysam
@@ -15,6 +17,25 @@ from gpf.variants import core
 from gpf.variants.attributes import TransmissionType
 
 logger = logging.getLogger(__name__)
+
+
+def _chromosome_sort_key(chromosome: str) -> tuple[Any, ...]:
+    """Compare ASCII digit runs numerically, with spelling as the tiebreaker."""
+    parts = re.split(r"([0-9]+)", chromosome)
+    return (
+        tuple(int(part) if index % 2 else part
+              for index, part in enumerate(parts)),
+        chromosome,
+    )
+
+
+@lru_cache(maxsize=1024)
+def _chromosome_less_than(left_chromosome: str, right_chromosome: str) -> bool:
+    """Cache name comparisons without retaining mutable variant objects."""
+    return (
+        _chromosome_sort_key(left_chromosome)
+        < _chromosome_sort_key(right_chromosome)
+    )
 
 
 # pylint: disable=too-many-return-statements
@@ -231,6 +252,10 @@ def vcf2cshl(
     tr_unit, tr_ref, tr_alt = tandem_repeat(ref, alt)
 
     if tr_unit is not None:
+        if ref == alt:
+            raise ValueError(
+                "Equal tandem-repeat alleles: "
+                f"position={pos}, reference={ref!r}, alternate={alt!r}")
 
         assert tr_ref is not None
         assert tr_alt is not None
@@ -826,19 +851,19 @@ class SummaryVariant:
 
     def __lt__(self, other: Any) -> bool:
         if not isinstance(other, SummaryVariant):
-            return False
-        return (
-            self.chromosome <= other.chromosome
-            and self.position < other.position
-        )
+            return NotImplemented
+        first, second = self._chromosome, other._chromosome
+        if first == second:
+            return self.position < other.position
+        return _chromosome_less_than(first, second)
 
     def __gt__(self, other: Any) -> bool:
         if not isinstance(other, SummaryVariant):
-            return False
-        return (
-            self.chromosome >= other.chromosome
-            and self.position > other.position
-        )
+            return NotImplemented
+        first, second = self._chromosome, other._chromosome
+        if first == second:
+            return self.position > other.position
+        return _chromosome_less_than(second, first)
 
     def set_matched_alleles(self, alleles_indexes: list[int]) -> None:
         # pylint: disable=protected-access
@@ -884,9 +909,6 @@ class SummaryVariantFactory:
             transmission_type: TransmissionType | None = None,
             attr_filter: set[str] | None = None) -> SummaryAllele:
         """Build a summary allele from a dictionary (record)."""
-        if transmission_type is not None:
-            record["transmission_type"] = transmission_type
-        alternative = record["alternative"]
         attributes = record
         if attr_filter:
             attributes = {
@@ -906,9 +928,11 @@ class SummaryVariantFactory:
         reference = record["reference"]
         alternative = record.get("alternative")
         allele_type = record.get("variant_type")
-        transmission_type = TransmissionType(
-            record.get("transmission_type", TransmissionType.transmitted),
-        )
+        effective_transmission = transmission_type
+        if effective_transmission is None:
+            effective_transmission = TransmissionType(
+                record.get("transmission_type", TransmissionType.transmitted),
+            )
 
         if position is not None and end_position is not None and \
                 reference is None and alternative is None and \
@@ -918,7 +942,7 @@ class SummaryVariantFactory:
         if allele_type is not None:
             allele_type = core.Allele.Type(allele_type)
 
-        return SummaryAllele(
+        allele = SummaryAllele(
             chrom,
             position,
             reference,
@@ -927,9 +951,12 @@ class SummaryVariantFactory:
             end_position=record.get("end_position"),
             allele_type=allele_type,
             allele_index=allele_index,
-            transmission_type=transmission_type,
+            transmission_type=effective_transmission,
             attributes=attributes,
         )
+        if transmission_type is not None:
+            allele.attributes["transmission_type"] = transmission_type
+        return allele
 
     @staticmethod
     def summary_variant_from_records(

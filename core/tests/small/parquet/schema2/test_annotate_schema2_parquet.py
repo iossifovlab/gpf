@@ -6,7 +6,10 @@ from collections.abc import Generator
 from contextlib import redirect_stdout
 from datetime import datetime
 from glob import glob
+from itertools import groupby
+from operator import itemgetter
 
+import pyarrow.parquet as pq
 import pytest
 import pytest_mock
 from gain.annotation.position_score_annotator import PositionScoreAnnotator
@@ -19,6 +22,7 @@ from gain.genomic_resources.testing import (
     setup_pedigree,
     setup_vcf,
 )
+from gain.utils.regions import Region
 
 import gpf.parquet.schema2.annotate_schema2_parquet
 from gpf.gpf_instance import GPFInstance
@@ -541,6 +545,79 @@ def test_reannotate_parquet_merging(
     assert len(list(loader_result.fetch_summary_variants())) == 6
 
 
+@pytest.mark.parametrize("region, positions, indices", [
+    (None, [4, 54, 90, 100, 119, 122], [0, 1, 2, 3, 4, 5]),
+    (Region("chr1", 95, 122), [90, 100, 119, 122], [2, 3, 4, 5]),
+])
+def test_reannotated_boundary_deletion_keeps_original_family_genotypes(
+    tmp_path: pathlib.Path,
+    t4c8_instance: GPFInstance,
+    t4c8_study_pedigree: str,
+    t4c8_project_config: dict,
+    *,
+    region: Region | None,
+    positions: list[int],
+    indices: list[int],
+) -> None:
+    root = pathlib.Path(t4c8_instance.dae_dir)
+    vcf = setup_vcf(tmp_path / "boundary.vcf.gz", textwrap.dedent("""
+    ##fileformat=VCFv4.2
+    ##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+    ##contig=<ID=chr1>
+    #CHROM POS ID REF ALT QUAL FILTER INFO FORMAT mom1 dad1 ch1 mom3 dad3 ch3
+    chr1 4 . T G,TA . . . GT 0/1 0/1 0/0 0/1 0/2 0/2
+    chr1 54 . T C . . . GT 0/1 0/0 0/1 0/0 0/0 0/0
+    chr1 90 . GNNNNNNNNATAAGGATGGGGC G . . . GT 0/1 0/1 0/1 0/1 0/1 0/1
+    chr1 100 . T G,TA . . . GT 0/1 0/1 0/0 0/2 0/2 0/0
+    chr1 119 . A G,C . . . GT 0/0 0/2 0/2 0/1 0/2 0/1
+    chr1 122 . A C,AC . . . GT 0/1 0/1 0/1 0/2 0/2 0/2
+    """))
+    vcf_study(
+        root, "boundary",
+        setup_pedigree(tmp_path / "boundary.ped", t4c8_study_pedigree),
+        [vcf], gpf_instance=t4c8_instance,
+        project_config_overwrite=t4c8_project_config,
+    )
+    original = ParquetLoader.load_from_dir(str(root / "work_dir/boundary"))
+    output = tmp_path / "out"
+
+    cli([
+        original.layout.study, str(root.parent / "new_annotation.yaml"),
+        "-o", str(output), "-w", str(tmp_path / "work"),
+        "--grr", str(root.parent / "grr.yaml"), "-j", "1",
+        "--region-size", "100", "-i", str(root / "gpf_instance.yaml"),
+    ])
+    reannotated = ParquetLoader.load_from_dir(str(output))
+    rows = pq.read_table(output / "summary/merged.parquet").to_pylist()
+    rows = [next(group) for _, group in groupby(
+        rows, key=itemgetter("bucket_index", "summary_index"))]
+    original_variants = list(original.fetch_variants(region))
+    result = list(reannotated.fetch_variants(region))
+
+    # The writer repeats the deletion after the variant at position 100.
+    assert [row["position"] for row in rows] == [4, 54, 90, 100, 90, 119, 122]
+    stored_keys = [(row["bucket_index"], row["summary_index"]) for row in rows]
+    assert stored_keys[2] == stored_keys[4]
+    expected_keys = [(100000, index) for index in indices]
+    assert [sv.position for sv, _ in original_variants] == positions
+    assert [
+        (sv.ref_allele.get_attribute("bucket_index"), sv.summary_index)
+        for sv, _ in original_variants
+    ] == expected_keys
+    assert [sv.position for sv, _ in result] == positions
+    assert [
+        (sv.ref_allele.get_attribute("bucket_index"), sv.summary_index)
+        for sv, _ in result
+    ] == expected_keys
+    assert [
+        {fv.family_id: fv.genotype for fv in fvs}
+        for _, fvs in result
+    ] == [
+        {fv.family_id: fv.genotype for fv in fvs}
+        for _, fvs in original_variants
+    ]
+
+
 def test_internal_attributes_reannotation(
     tmp_path: pathlib.Path,
     t4c8_instance: GPFInstance,
@@ -647,10 +724,12 @@ def test_reannotate_previous_pipeline_gets_explicit_work_dir(
     ]
 
 
+@pytest.mark.parametrize("force", [[], ["--force"]], ids=["normal", "force"])
 def test_reannotate_in_place(
     tmp_path: pathlib.Path,
     t4c8_instance: GPFInstance,
     study: str,
+    force: list[str],
 ) -> None:
     root_path = pathlib.Path(t4c8_instance.dae_dir) / ".."
     annotation_file_new = str(root_path / "new_annotation.yaml")
@@ -662,7 +741,7 @@ def test_reannotate_in_place(
         "-w", work_dir,
         "--grr", grr_file,
         "-j", "1",
-        "--in-place",
+        "--in-place", *force,
         "-i", str(pathlib.Path(t4c8_instance.dae_dir) / "gpf_instance.yaml"),
     ])
 
@@ -743,19 +822,205 @@ def test_print_meta(
     assert "family_schema" in res
 
 
-def test_output_argument_behaviour(
+def _study_files(study: pathlib.Path) -> dict[pathlib.Path, bytes]:
+    return {
+        path.relative_to(study): path.read_bytes()
+        for path in study.rglob("*") if path.is_file()
+    }
+
+
+def test_repeated_annotation_requires_force_to_replace_linked_output(
     tmp_path: pathlib.Path,
     t4c8_instance: GPFInstance,
     t4c8_study_nonpartitioned: str,
+) -> None:
+    source = pathlib.Path(t4c8_study_nonpartitioned)
+    output = tmp_path / "out"
+    retry_work = tmp_path / "retry-work"
+    cli_args = [
+        str(source), str(tmp_path / "new_annotation.yaml"),
+        "-o", str(output), "--grr", str(tmp_path / "grr.yaml"), "-j", "1",
+        "-i", str(pathlib.Path(t4c8_instance.dae_dir) / "gpf_instance.yaml"),
+    ]
+    cli([*cli_args, "-w", str(tmp_path / "work")])
+    source_before = _study_files(source)
+    output_before = _study_files(output)
+    clear_registered_contexts()
+
+    with pytest.raises(
+        ValueError, match=r"already holds an annotated study.*--force",
+    ) as excinfo:
+        cli([*cli_args, "-w", str(retry_work)])
+
+    assert "--in-place" not in str(excinfo.value)
+    assert _study_files(source) == source_before
+    assert _study_files(output) == output_before
+    assert not retry_work.exists()
+
+
+@pytest.mark.parametrize("force", [[], ["--force"]], ids=["normal", "force"])
+@pytest.mark.parametrize(
+    ("input_path", "output"),
+    [("{}", "{}"), ("{}", "."), ("{}", "{}/"), ("{}", "../study-link"),
+     ("{}", "../summary-link/.."), ("../study-link", "{}")],
+    ids=["same-path", "relative", "trailing-slash", "symlink",
+         "symlink-parent", "input-symlink"],
+)
+def test_output_cannot_be_the_input_study(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    t4c8_instance: GPFInstance,
+    t4c8_study_nonpartitioned: str,
+    *,
+    force: list[str],
+    input_path: str,
+    output: str,
+) -> None:
+    study = pathlib.Path(t4c8_study_nonpartitioned)
+    instance_config = pathlib.Path(t4c8_instance.dae_dir) / "gpf_instance.yaml"
+    monkeypatch.chdir(study)
+    (study.parent / "study-link").symlink_to(study, target_is_directory=True)
+    (study.parent / "summary-link").symlink_to(
+        study / "summary", target_is_directory=True)
+    before = _study_files(study)
+
+    with pytest.raises(ValueError, match=r"input study.*--in-place"):
+        cli([
+            input_path.format(study), str(tmp_path / "new_annotation.yaml"),
+            "-o", output.format(study), *force,
+            "-w", str(study / "work"), "--grr", str(tmp_path / "grr.yaml"),
+            "-i", str(instance_config), "-j", "1",
+        ])
+
+    assert _study_files(study) == before
+    assert not (study / "work").exists()
+
+
+def test_force_protects_backing_data_of_annotated_input(
+    tmp_path: pathlib.Path,
+    t4c8_instance: GPFInstance,
+    t4c8_study_nonpartitioned: str,
+) -> None:
+    source = pathlib.Path(t4c8_study_nonpartitioned)
+    annotated = tmp_path / "out"
+    options = [
+        "--grr", str(tmp_path / "grr.yaml"), "-j", "1",
+        "-i", str(pathlib.Path(t4c8_instance.dae_dir) / "gpf_instance.yaml"),
+    ]
+    cli([
+        str(source), str(tmp_path / "new_annotation.yaml"),
+        "-o", str(annotated), "-w", str(tmp_path / "work"), *options,
+    ])
+    before = _study_files(source)
+    clear_registered_contexts()
+
+    with pytest.raises(ValueError, match="input study"):
+        cli([
+            str(annotated), str(tmp_path / "new_annotation.yaml"),
+            "-o", str(source), "--force", *options,
+        ])
+
+    assert _study_files(source) == before
+
+
+@pytest.mark.parametrize("force", [[], ["--force"]], ids=["normal", "force"])
+def test_output_preserves_intermediate_annotated_study(
+    tmp_path: pathlib.Path,
+    t4c8_instance: GPFInstance,
+    t4c8_study_nonpartitioned: str,
+    force: list[str],
+) -> None:
+    intermediate = tmp_path / "intermediate"
+    latest = tmp_path / "latest"
+    source = pathlib.Path(t4c8_study_nonpartitioned)
+    for study, output in [(source, intermediate), (intermediate, latest)]:
+        cli([
+            str(study), str(tmp_path / "new_annotation.yaml"),
+            "-o", str(output), "-w", str(tmp_path / f"work-{output.name}"),
+            "--grr", str(tmp_path / "grr.yaml"), "-j", "1",
+            "-i", str(pathlib.Path(t4c8_instance.dae_dir)
+                      / "gpf_instance.yaml"),
+        ])
+        clear_registered_contexts()
+    before = _study_files(intermediate)
+    loader = ParquetLoader.load_from_dir(str(latest))
+    variants = sorted(fv.fvuid for fv in loader.fetch_family_variants())
+
+    with pytest.raises(
+        ValueError, match="overlaps the input study",
+    ) as excinfo:
+        cli([str(latest), "-o", str(intermediate), *force])
+
+    assert "--force" not in str(excinfo.value)
+    assert _study_files(intermediate) == before
+    loader = ParquetLoader.load_from_dir(str(latest))
+    assert sorted(fv.fvuid for fv in loader.fetch_family_variants()) == variants
+
+
+def test_output_metadata_file_link_preserves_input(
+    tmp_path: pathlib.Path,
+    t4c8_study_nonpartitioned: str,
+) -> None:
+    metadata = pathlib.Path(t4c8_study_nonpartitioned, "meta", "meta.parquet")
+    output = tmp_path / "out"
+    (output / "meta").mkdir(parents=True)
+    (output / "meta" / "meta.parquet").symlink_to(metadata)
+    before = metadata.read_bytes()
+
+    with pytest.raises(ValueError, match="input study"):
+        cli([t4c8_study_nonpartitioned, "-o", str(output)])
+
+    assert metadata.read_bytes() == before
+
+
+def test_output_links_follow_relocated_input(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    t4c8_instance: GPFInstance,
+    t4c8_study_nonpartitioned: str,
+) -> None:
+    study = pathlib.Path(t4c8_study_nonpartitioned)
+    alias = tmp_path / "current"
+    alias.symlink_to(study, target_is_directory=True)
+    output = tmp_path / "out"
+    launch = tmp_path / "job"
+    launch.mkdir()
+    monkeypatch.chdir(launch)
+
+    cli([
+        "../current", str(tmp_path / "new_annotation.yaml"), "-o", str(output),
+        "-w", str(tmp_path / "work"), "--grr", str(tmp_path / "grr.yaml"),
+        "-i", str(pathlib.Path(t4c8_instance.dae_dir) / "gpf_instance.yaml"),
+        "-j", "1",
+    ])
+    launch.rename(tmp_path / "finished")
+    relocated = study.rename(tmp_path / "relocated")
+    alias.unlink()
+    alias.symlink_to(relocated, target_is_directory=True)
+
+    assert (output / "pedigree").samefile(relocated / "pedigree")
+    assert (output / "family").samefile(relocated / "family")
+
+
+@pytest.mark.parametrize(
+    "suffix", ["", "/"], ids=["relative", "trailing-slash"])
+def test_output_argument_behaviour(
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    t4c8_instance: GPFInstance,
+    t4c8_study_nonpartitioned: str,
+    suffix: str,
 ) -> None:
     root_path = pathlib.Path(t4c8_instance.dae_dir) / ".."
     annotation_file_new = str(root_path / "new_annotation.yaml")
     grr_file = str(root_path / "grr.yaml")
     work_dir = str(tmp_path / "work")
-    output_dir = str(tmp_path / "out")
+    monkeypatch.chdir(tmp_path)
+    study = pathlib.Path(t4c8_study_nonpartitioned).relative_to(tmp_path)
+    output_dir = f"out{suffix}"
 
     cli_args = [
-        t4c8_study_nonpartitioned,
+        f"{study}{suffix}",
         annotation_file_new,
         "-w", work_dir,
         "--grr", grr_file,
@@ -770,6 +1035,41 @@ def test_output_argument_behaviour(
     cli([*cli_args, "-o", output_dir, "--force"])
     vs = list(ParquetLoader.load_from_dir(output_dir).fetch_summary_variants())
     assert len(vs) == 6
+
+
+@pytest.mark.parametrize("existing", [
+    {},
+    {"notes.txt": "keep"},
+    {"summary": {"stale": ""}, "meta": {"stale": ""},
+     "family": {"stale": ""}, "notes.txt": "keep"},
+], ids=["empty", "unrelated-file", "missing-pedigree"])
+def test_force_completes_partial_output(
+    tmp_path: pathlib.Path,
+    t4c8_instance: GPFInstance,
+    t4c8_study_nonpartitioned: str,
+    existing: dict,
+) -> None:
+    output_dir = tmp_path / "out"
+    output_dir.mkdir()
+    setup_directories(output_dir, existing)
+    source = ParquetLoader.load_from_dir(t4c8_study_nonpartitioned)
+    expected_variants = sorted(
+        fv.fvuid for fv in source.fetch_family_variants())
+
+    cli([
+        t4c8_study_nonpartitioned, str(tmp_path / "new_annotation.yaml"),
+        "-o", str(output_dir), "--force", "-w", str(tmp_path / "work"),
+        "--grr", str(tmp_path / "grr.yaml"), "-j", "1",
+        "-i", str(pathlib.Path(t4c8_instance.dae_dir) / "gpf_instance.yaml"),
+    ])
+
+    loader = ParquetLoader.load_from_dir(str(output_dir))
+    assert len(list(loader.fetch_summary_variants())) == 6
+    assert sorted(
+        fv.fvuid for fv in loader.fetch_family_variants()) == expected_variants
+    assert not list(output_dir.rglob("stale"))
+    if "notes.txt" in existing:
+        assert (output_dir / "notes.txt").read_text() == "keep"
 
 
 def test_region_option(

@@ -1,8 +1,5 @@
 # pylint: disable=C0116
-"""Pin ``SummaryVariantFactory.summary_allele_from_record``.
-
-Each test passes a fresh record, because the function can change it.
-"""
+"""Test summary alleles built from caller-owned records."""
 from typing import Any
 
 import pytest
@@ -36,14 +33,21 @@ def test_plain_record_gives_transmitted_substitution() -> None:
     assert "transmission_type" not in record
 
 
-def test_transmission_type_argument_is_written_into_record() -> None:
-    record = make_record()
+@pytest.mark.parametrize("overrides", [
+    {}, {"transmission_type": TransmissionType.transmitted},
+])
+def test_transmission_override_preserves_record(
+    overrides: dict[str, Any],
+) -> None:
+    record = make_record(**overrides)
+    original = record.copy()
 
     allele = SummaryVariantFactory.summary_allele_from_record(
         record, transmission_type=TransmissionType.denovo)
 
     assert allele.transmission_type == TransmissionType.denovo
-    assert record["transmission_type"] == TransmissionType.denovo
+    assert allele.attributes["transmission_type"] == TransmissionType.denovo
+    assert record == original
 
 
 def test_transmission_type_argument_wins_over_record() -> None:
@@ -114,12 +118,21 @@ def test_summary_index_none_is_kept() -> None:
     assert allele.summary_index is None
 
 
-@pytest.mark.parametrize("key", ["alternative", "chrom"])
-def test_missing_required_key_raises_key_error(key: str) -> None:
+def test_missing_alternative_builds_position_allele() -> None:
     record = make_record()
-    del record[key]
+    del record["alternative"]
 
-    with pytest.raises(KeyError, match=key):
+    allele = SummaryVariantFactory.summary_allele_from_record(record)
+
+    assert allele.alternative is None
+    assert allele.allele_type == Allele.Type.position
+
+
+def test_missing_chrom_raises_key_error() -> None:
+    record = make_record()
+    del record["chrom"]
+
+    with pytest.raises(KeyError, match="chrom"):
         SummaryVariantFactory.summary_allele_from_record(record)
 
 

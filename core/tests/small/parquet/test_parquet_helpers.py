@@ -6,9 +6,26 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
+from fsspec.implementations.memory import MemoryFileSystem
 from pyarrow.fs import PyFileSystem
 
 from gpf.parquet.helpers import merge_parquets, url_to_pyarrow_fs
+
+
+def test_merge_parquets_memory_inputs_in_order(
+    tmp_path: pathlib.Path,
+) -> None:
+    fs = MemoryFileSystem()
+    in_files = [f"memory://{tmp_path}/p{i}.parquet" for i in range(2)]
+    for i, in_file in enumerate(in_files):
+        with fs.open(in_file, "wb") as stream:
+            pq.write_table(pa.table({"a": [i]}), stream)
+    out_file = str(tmp_path / "merged.parquet")
+
+    merge_parquets(in_files, out_file)
+
+    assert pq.read_table(out_file).to_pydict() == {"a": [0, 1]}
+    assert all(not fs.exists(in_file) for in_file in in_files)
 
 
 def test_url_to_pyarrow_fs() -> None:

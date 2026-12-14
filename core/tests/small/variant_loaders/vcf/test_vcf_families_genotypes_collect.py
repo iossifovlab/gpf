@@ -114,41 +114,117 @@ def test_empty_or_none_genotype_gets_fill_value(
     assert genotypes[0] == (-1, -1)
 
 
-def test_haploid_reference_is_not_all_reference(family: Family) -> None:
-    gts = {"mom": (0,), "dad": (0,), "ch": (0,)}
-
-    genotypes, _, flags = _collect(family, gts)
-
-    assert genotypes == [(0, -2), (0, -2), (0, -2)]
-    assert flags == (False, False, False)
-
-
-def test_haploid_missing_is_unknown_but_not_all_unknown(
-    family: Family,
+@pytest.mark.parametrize(
+    ("mom_call", "expected_mom"),
+    [((0,), (0, -2)), ((0, 0), (0, 0))],
+)
+def test_haploid_reference_is_all_reference(
+    family: Family, mom_call: tuple[int, ...], expected_mom: tuple[int, int],
 ) -> None:
-    gts = {"mom": (None,), "dad": (None,), "ch": (None,)}
+    gts = {"mom": mom_call, "dad": (0,), "ch": (0,)}
 
     genotypes, _, flags = _collect(family, gts)
 
-    assert genotypes == [(-1, -2), (-1, -2), (-1, -2)]
-    assert flags == (False, False, True)
+    assert genotypes == [expected_mom, (0, -2), (0, -2)]
+    assert flags == (True, False, False)
+
+
+@pytest.mark.parametrize(
+    ("mom_call", "expected_mom"),
+    [
+        ((None,), (-1, -2)),
+        ((None, None), (-1, -1)),
+        ((-1, -1), (-1, -1)),
+    ],
+)
+@pytest.mark.parametrize("child_call", [(None,), (-1,)])
+def test_haploid_missing_is_all_unknown(
+    family: Family, mom_call: tuple[Any, ...], child_call: tuple[Any, ...],
+    expected_mom: tuple[int, int],
+) -> None:
+    gts = {"mom": mom_call, "dad": (None,), "ch": child_call}
+
+    genotypes, _, flags = _collect(family, gts)
+
+    assert genotypes == [expected_mom, (-1, -2), (-1, -2)]
+    assert flags == (False, True, True)
 
 
 def test_haploid_alt_call(family: Family) -> None:
     gts = {"mom": (0, 0), "dad": (1,), "ch": (0, 0)}
 
-    genotypes, _, _ = _collect(family, gts)
+    genotypes, _, flags = _collect(family, gts)
 
     assert genotypes[1] == (1, -2)
+    assert flags == (False, False, False)
 
 
-def test_triploid_genotype_fails_assert(family: Family) -> None:
+@pytest.mark.parametrize("included", [False, True])
+@pytest.mark.parametrize(
+    ("mom_call", "haploid_call", "flag"),
+    [
+        ((0,), (0,), "include_reference_genotypes"),
+        ((0, 0), (0,), "include_reference_genotypes"),
+        ((None,), (None,), "include_unknown_family_genotypes"),
+        ((None, None), (None,), "include_unknown_family_genotypes"),
+        ((None,), (None,), "include_unknown_person_genotypes"),
+        ((None, None), (None,), "include_unknown_person_genotypes"),
+    ],
+)
+def test_haploid_families_respect_iterator_filters(
+    family: Family, mom_call: tuple[Any, ...],
+    haploid_call: tuple[Any, ...], flag: str, *, included: bool,
+) -> None:
+    loader = SimpleNamespace(
+        families={family.family_id: family},
+        independent_persons={"mom", "dad"},
+        _fill_missing_value=-1,
+        include_reference_genotypes=True,
+        include_unknown_family_genotypes=True,
+        include_unknown_person_genotypes=True,
+    )
+    setattr(loader, flag, included)
+    fg = VcfFamiliesGenotypes(cast(Any, loader), {
+        "mom": mom_call, "dad": haploid_call, "ch": haploid_call,
+    })
+
+    result = list(fg.family_genotype_iterator())
+
+    assert len(result) == int(included)
+
+
+def test_iterator_preserves_haploid_padding_in_mixed_family(
+    family: Family,
+) -> None:
+    loader = SimpleNamespace(
+        families={family.family_id: family},
+        independent_persons={"mom", "dad"},
+        _fill_missing_value=-1,
+        include_reference_genotypes=False,
+        include_unknown_family_genotypes=False,
+        include_unknown_person_genotypes=True,
+    )
+    fg = VcfFamiliesGenotypes(cast(Any, loader), {
+        "mom": (0, 1), "dad": (0,), "ch": (None,),
+    })
+
+    [(result_family, genotype, best_state)] = list(
+        fg.family_genotype_iterator(),
+    )
+
+    assert result_family is family
+    assert genotype.tolist() == [[0, 0, -1], [1, -2, -2]]
+    assert best_state is None
+
+
+def test_triploid_genotype_reports_family_and_person(family: Family) -> None:
     gts = {"mom": (0, 0, 1), "dad": (0, 0), "ch": (0, 0)}
 
-    with pytest.raises(AssertionError) as excinfo:
+    with pytest.raises(ValueError, match=(
+        r"^Unsupported VCF genotype ploidy for family 'f1', "
+        r"person 'mom': \(0, 0, 1\)$"
+    )):
         _collect(family, gts)
-
-    assert excinfo.value.args[0] == (family, family.persons["mom"], (0, 0, 1))
 
 
 def test_list_genotypes_become_tuples(family: Family) -> None:
@@ -161,12 +237,23 @@ def test_list_genotypes_become_tuples(family: Family) -> None:
     assert flags == (True, False, False)
 
 
-def test_given_minus_two_pair_is_not_unknown(family: Family) -> None:
-    gts = {"mom": (-2, -2), "dad": (-2, -2), "ch": (-2, -2)}
+@pytest.mark.parametrize(
+    ("call", "expected_flags"),
+    [
+        ((-2, -2), (False, False, False)),
+        ((0, -2), (False, False, False)),
+        ((-1, -2), (False, False, True)),
+    ],
+)
+def test_given_minus_two_is_an_observed_allele(
+    family: Family, call: tuple[int, int],
+    expected_flags: tuple[bool, bool, bool],
+) -> None:
+    gts = {"mom": call, "dad": call, "ch": call}
 
     _, _, flags = _collect(family, gts)
 
-    assert flags == (False, False, False)
+    assert flags == expected_flags
 
 
 @pytest.mark.parametrize("mom_gt", [(-1, 0), (0, -1)])
