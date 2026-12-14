@@ -12,7 +12,6 @@ from gain.genomic_resources.resource_config_model import (
 )
 from gain.genomic_resources.resource_implementation import (
     ResourceConfigValidationMixin,
-    get_base_resource_schema,
 )
 from pydantic import BaseModel
 
@@ -101,11 +100,3 @@ class BaseEnrichmentResourceBackground(
     @property
     def name(self) -> str:
         return cast(str, self.config["name"])
-
-    @staticmethod
-    def get_schema() -> dict[str, Any]:
-        return {
-            **get_base_resource_schema(),
-            "filename": {"type": "string", "required": True},
-            "name": {"type": "string", "required": True},
-        }

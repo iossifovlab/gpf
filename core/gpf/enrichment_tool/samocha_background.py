@@ -10,9 +10,6 @@ from gain.genomic_resources.resource_config_model import (
     BaseResourceConfig,
     RequiredFilename,
 )
-from gain.genomic_resources.resource_implementation import (
-    get_base_resource_schema,
-)
 from pydantic import BaseModel
 from scipy import stats
 
@@ -189,10 +186,3 @@ class SamochaEnrichmentBackground(BaseEnrichmentResourceBackground):
                 "unspecified", 0, 0, 0.0, 1.0,
             ),
         )
-
-    @staticmethod
-    def get_schema() -> dict[str, Any]:
-        return {
-            **get_base_resource_schema(),
-            "filename": {"type": "string", "required": True},
-        }
