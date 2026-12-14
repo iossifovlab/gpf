@@ -1,17 +1,14 @@
-"""Keep enrichment resource models equivalent to their cerberus schemas."""
+"""Pin the normalized resource configs of the enrichment backgrounds."""
 
 from typing import Any
 
 import pytest
 from gain.genomic_resources.repository_ids import GR_CONF_FILE_NAME
-from gain.genomic_resources.resource_config_comparison import (
-    normalize_by_model,
-    normalize_by_schema,
-    same_document,
-)
+from gain.genomic_resources.resource_config_model import normalize_with_model
 from gain.genomic_resources.resource_errors import MalformedResourceError
 from gain.genomic_resources.testing import build_inmemory_test_repository
 from gain.utils.yaml_utils import parse_yaml
+from pydantic import ValidationError
 
 from gpf.enrichment_tool.base_enrichment_background import (
     BaseEnrichmentResourceBackground,
@@ -42,14 +39,22 @@ meta:
     de novo mutation in human disease. Nat Genet. 2014](https://pubmed.ncbi.nlm.nih.gov/25086666)."""
 
 
-@pytest.mark.parametrize("cls, config", [
+@pytest.mark.parametrize("cls, config, expected", [
     pytest.param(
         BaseEnrichmentResourceBackground,
+        {"filename": "weights.tsv", "name": "Gene weights"},
         {"filename": "weights.tsv", "name": "Gene weights"},
         id="base-minimal",
     ),
     pytest.param(
         BaseEnrichmentResourceBackground,
+        {
+            "filename": "weights.tsv", "name": "Gene weights",
+            "meta": {
+                "description": "Gene weights background",
+                "labels": {"build": "hg38"},
+            },
+        },
         {
             "filename": "weights.tsv", "name": "Gene weights",
             "meta": {
@@ -65,14 +70,27 @@ meta:
             "type": "gene_weights_enrichment_background",
             "filename": "weights.tsv", "name": "Gene weights",
         },
+        {
+            "type": "gene_weights_enrichment_background",
+            "filename": "weights.tsv", "name": "Gene weights",
+        },
         id="base-type",
     ),
     pytest.param(
-        SamochaEnrichmentBackground, {"filename": "samocha.csv"},
+        SamochaEnrichmentBackground,
+        {"filename": "samocha.csv"},
+        {"filename": "samocha.csv"},
         id="samocha-minimal",
     ),
     pytest.param(
         SamochaEnrichmentBackground,
+        {
+            "filename": "samocha.csv",
+            "meta": {
+                "description": "Samocha background",
+                "labels": {"build": "hg19"},
+            },
+        },
         {
             "filename": "samocha.csv",
             "meta": {
@@ -88,21 +106,30 @@ meta:
             "type": "samocha_enrichment_background",
             "filename": "samocha.csv",
         },
+        {
+            "type": "samocha_enrichment_background",
+            "filename": "samocha.csv",
+        },
         id="samocha-type",
     ),
     pytest.param(
-        SamochaEnrichmentBackground, parse_yaml(SFARI_SAMOCHA_CONFIG),
+        SamochaEnrichmentBackground,
+        parse_yaml(SFARI_SAMOCHA_CONFIG),
+        parse_yaml(SFARI_SAMOCHA_CONFIG),
         id="samocha-published-sfari",
     ),
 ])
-def test_valid_configs_normalize_like_schema(
-    cls: type[BaseEnrichmentResourceBackground], config: dict[str, Any],
+def test_valid_configs_normalize_to_expected(
+    cls: type[BaseEnrichmentResourceBackground],
+    config: dict[str, Any],
+    expected: dict[str, Any],
 ) -> None:
-    by_schema = normalize_by_schema(cls, config)
-    by_model = normalize_by_model(cls, config)
+    model = cls.resource_config_model
+    assert model is not None
 
-    assert by_schema is not None
-    assert same_document(by_schema, by_model)
+    normalized = normalize_with_model(model, config)
+
+    assert normalized == expected
 
 
 @pytest.mark.parametrize("cls, config", [
@@ -157,14 +184,14 @@ def test_valid_configs_normalize_like_schema(
         id="samocha-name-forbidden",
     ),
 ])
-def test_invalid_configs_refused_by_both_paths(
+def test_invalid_configs_raise_validation_error(
     cls: type[BaseEnrichmentResourceBackground], config: dict[str, Any],
 ) -> None:
-    by_schema = normalize_by_schema(cls, config)
-    by_model = normalize_by_model(cls, config)
+    model = cls.resource_config_model
+    assert model is not None
 
-    assert by_schema is None
-    assert by_model is None
+    with pytest.raises(ValidationError):
+        normalize_with_model(model, config)
 
 
 @pytest.mark.parametrize("cls, config", [
