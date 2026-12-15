@@ -293,7 +293,8 @@ class VariantsParquetWriter(AbstractContextManager):
                 fv, summary_index, family_index, sj_base_index)
 
             family_variant_blob = \
-                self.blob_serializer.serialize_family(fv)
+                self.blob_serializer.serialize_family(
+                    fv, include_reference=self.include_reference)
 
             family_alleles, extra_count = self._select_family_alleles(fv)
             num_fam_alleles_written += extra_count

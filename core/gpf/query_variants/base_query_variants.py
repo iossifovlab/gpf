@@ -227,4 +227,7 @@ class QueryVariantsBase(QueryVariants):
             for fa, fattr in zip(
                     fv.family_alt_alleles, fattributes, strict=True):
                 fa.update_attributes(fattr)
+        ref_attributes = fv_record.get("family_reference_attributes")
+        if ref_attributes:
+            fv.ref_allele.update_attributes(ref_attributes)
         return fv
