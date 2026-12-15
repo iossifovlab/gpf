@@ -40,9 +40,11 @@ class FamilyRoleBuilder:  # pylint: disable=too-few-public-methods
         self.family = family
         self.family_matings = self._build_family_matings()
         self.members_matings = self._build_members_matings()
+        self._inferred_roles: dict[str, Role] = {}
 
     def build_roles(self) -> None:
         """Build roles of all family members."""
+        self._inferred_roles.clear()
         proband = self._get_family_proband()
         if proband is None:
             self._assign_unknown_roles()
@@ -55,6 +57,7 @@ class FamilyRoleBuilder:  # pylint: disable=too-few-public-methods
         self._assign_roles_mates(proband)
         self._assign_roles_parents(proband)
         self._assign_roles_siblings(proband)
+        # Infer paternal roles first to resolve same-kind ties consistently.
         self._assign_roles_paternal(proband)
         self._assign_roles_maternal(proband)
         self._assign_roles_step_parents_and_half_siblings(proband)
@@ -63,6 +66,7 @@ class FamilyRoleBuilder:  # pylint: disable=too-few-public-methods
     def _set_person_role(self, person: Person, role: Role) -> None:
         assert isinstance(person, Person)
         assert isinstance(role, Role)
+        self._inferred_roles[person.person_id] = role
         if role == person.role:
             logger.debug("person %s already has role %s", person, role)
             return
@@ -175,7 +179,7 @@ class FamilyRoleBuilder:  # pylint: disable=too-few-public-methods
             return
 
         self._assign_roles_paternal_grandparents(dad)
-        self._assign_roles_paternal_uncles_aunts_and_cousins(dad)
+        self._assign_roles_paternal_uncles_aunts_and_cousins(dad, proband)
 
     def _assign_roles_paternal_grandparents(self, dad: Person) -> None:
         if dad.dad_id is not None:
@@ -189,22 +193,25 @@ class FamilyRoleBuilder:  # pylint: disable=too-few-public-methods
                 self._set_person_role(gm, Role.paternal_grandmother)
 
     def _assign_roles_paternal_uncles_aunts_and_cousins(
-        self, dad: Person,
+        self, dad: Person, proband: Person,
     ) -> None:
         grandparents_mating_id = Mating.parents_id(dad)
         grandparents_mating = self.family_matings[grandparents_mating_id]
         for person_id in grandparents_mating.children:
-            person = self.family.persons[person_id]
-            if person.role is not None and person.role != Role.unknown:
+            if person_id in (proband.mom_id, proband.dad_id):
                 continue
-            if person.sex == Sex.M:
-                self._set_person_role(person, Role.paternal_uncle)
-            if person.sex == Sex.F:
-                self._set_person_role(person, Role.paternal_aunt)
+            person = self.family.persons[person_id]
+            if person.role is None or person.role == Role.unknown:
+                if person.sex == Sex.M:
+                    self._set_person_role(person, Role.paternal_uncle)
+                if person.sex == Sex.F:
+                    self._set_person_role(person, Role.paternal_aunt)
 
             for person_mating_id in self.members_matings[person.person_id]:
                 person_mating = self.family_matings[person_mating_id]
                 for cousin_id in person_mating.children:
+                    if cousin_id in (proband.mom_id, proband.dad_id):
+                        continue
                     cousin = self.family.persons[cousin_id]
                     self._set_person_role(cousin, Role.paternal_cousin)
 
@@ -219,48 +226,57 @@ class FamilyRoleBuilder:  # pylint: disable=too-few-public-methods
             return
 
         self._assign_roles_maternal_grandparents(mom)
-        self._assign_roles_maternal_uncles_aunts_and_cousins(mom)
+        self._assign_roles_maternal_uncles_aunts_and_cousins(mom, proband)
 
     def _assign_roles_maternal_grandparents(self, mom: Person) -> None:
         if mom.dad_id is not None:
             gd = self.family.persons.get(mom.dad_id)
-            if gd is not None:
+            if gd is not None and self._inferred_roles.get(
+                gd.person_id,
+            ) != Role.paternal_grandfather:
                 self._set_person_role(gd, Role.maternal_grandfather)
 
         if mom.mom_id is not None:
             gm = self.family.persons.get(mom.mom_id)
-            if gm is not None:
+            if gm is not None and self._inferred_roles.get(
+                gm.person_id,
+            ) != Role.paternal_grandmother:
                 self._set_person_role(gm, Role.maternal_grandmother)
 
     def _assign_roles_maternal_uncles_aunts_and_cousins(
-        self, mom: Person,
+        self, mom: Person, proband: Person,
     ) -> None:
         grandparents_mating_id = Mating.parents_id(mom)
         grandparents_mating = self.family_matings[grandparents_mating_id]
         for person_id in grandparents_mating.children:
-            person = self.family.persons[person_id]
-            if person.role is not None and person.role != Role.unknown:
+            if person_id in (proband.mom_id, proband.dad_id):
                 continue
-            if person.sex == Sex.M:
-                self._set_person_role(person, Role.maternal_uncle)
-            if person.sex == Sex.F:
-                self._set_person_role(person, Role.maternal_aunt)
+            person = self.family.persons[person_id]
+            if person.role is None or person.role == Role.unknown:
+                if person.sex == Sex.M:
+                    self._set_person_role(person, Role.maternal_uncle)
+                if person.sex == Sex.F:
+                    self._set_person_role(person, Role.maternal_aunt)
 
             for person_mating_id in self.members_matings[person.person_id]:
                 person_mating = self.family_matings[person_mating_id]
                 for cousin_id in person_mating.children:
+                    if cousin_id in (proband.mom_id, proband.dad_id):
+                        continue
                     cousin = self.family.persons[cousin_id]
-                    self._set_person_role(cousin, Role.maternal_cousin)
+                    if self._inferred_roles.get(
+                        cousin_id,
+                    ) != Role.paternal_cousin:
+                        self._set_person_role(cousin, Role.maternal_cousin)
 
-    def _find_parent_matings(self, parent: Person) -> list[Mating]:
+    def _find_parent_matings(
+        self, parent: Person, *, maternal: bool,
+    ) -> list[Mating]:
         matings = []
         for mating in self.family_matings.values():
-            if parent.sex == Sex.male:
-                if mating.dad_id == parent.person_id:
-                    matings.append(mating)
-            else:
-                if mating.mom_id == parent.person_id:
-                    matings.append(mating)
+            parent_id = mating.mom_id if maternal else mating.dad_id
+            if parent_id == parent.person_id:
+                matings.append(mating)
 
         return matings
 
@@ -282,13 +298,14 @@ class FamilyRoleBuilder:  # pylint: disable=too-few-public-methods
         if mom is not None:
             mom_mates = filter(
                 lambda x: x.dad_id != proband.dad_id,
-                self._find_parent_matings(mom),
+                self._find_parent_matings(mom, maternal=True),
             )
             for mating in mom_mates:
                 if mating.dad_id is None:
                     continue
-                step_dad = self.family.persons[mating.dad_id]
-                self._set_person_role(step_dad, Role.step_dad)
+                step_dad = self.family.persons.get(mating.dad_id)
+                if step_dad is not None:
+                    self._set_person_role(step_dad, Role.step_dad)
                 maternal_halfsiblings_ids = mating.children
                 for halfsibling_id in maternal_halfsiblings_ids:
                     halfsibling = self.family.persons[halfsibling_id]
@@ -304,13 +321,14 @@ class FamilyRoleBuilder:  # pylint: disable=too-few-public-methods
         if dad is not None:
             dad_mates = filter(
                 lambda x: x.mom_id != proband.mom_id,
-                self._find_parent_matings(dad),
+                self._find_parent_matings(dad, maternal=False),
             )
             for mating in dad_mates:
                 if mating.mom_id is None:
                     continue
-                step_mom = self.family.persons[mating.mom_id]
-                self._set_person_role(step_mom, Role.step_mom)
+                step_mom = self.family.persons.get(mating.mom_id)
+                if step_mom is not None:
+                    self._set_person_role(step_mom, Role.step_mom)
                 paternal_halfsiblings_ids = mating.children
                 for halfsibling_id in paternal_halfsiblings_ids:
                     halfsibling = self.family.persons[halfsibling_id]

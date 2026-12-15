@@ -34,7 +34,12 @@ def parse_cli_arguments(argv: list[str]) -> argparse.Namespace:
         "-o", "--output", help="output filename",
         default=None)
 
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    try:
+        FamiliesLoader.parse_cli_arguments(args)
+    except ValueError as error:
+        parser.error(str(error))
+    return args
 
 
 def main(

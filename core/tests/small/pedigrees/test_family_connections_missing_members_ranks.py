@@ -1,6 +1,7 @@
 # pylint: disable=C0114,C0116
 import pytest
 
+from gpf.pedigrees.families_data import FamiliesData
 from gpf.pedigrees.family import Family, Person
 from gpf.pedigrees.pedigrees import FamilyConnections, Individual, MatingUnit
 from gpf.variants.attributes import Role, Sex, Status
@@ -148,27 +149,91 @@ def test_second_call_adds_nothing() -> None:
     assert _ids(family) == first
 
 
-def test_new_parent_id_is_not_seen_by_get_attr() -> None:
-    family = _family(_person("d"), _person("c", dad_id="d"))
+@pytest.mark.parametrize(
+    ("mom_id", "dad_id", "parent_field", "expected_id"),
+    [("0", "d", "mom_id", "d.mother"),
+     ("m", "0", "dad_id", "m.father")],
+)
+def test_new_parent_id_agrees_with_attributes(
+    mom_id: str, dad_id: str, parent_field: str, expected_id: str,
+) -> None:
+    child = _person("c", mom_id, dad_id)
+    family = _family(child)
 
     FamilyConnections.add_missing_members(family)
 
-    child = family.persons["c"]
-    assert child.mom_id == "d.mother"
-    assert child.get_attr("mom_id") is None
+    assert getattr(child, parent_field) == expected_id
+    assert child.get_attr(parent_field) == expected_id
+    # Read the stored attributes directly to verify attribute-based copies.
+    copied = Person(**child._attributes)  # pylint: disable=protected-access
+    assert getattr(copied, parent_field) == expected_id
+    assert child.to_json()[parent_field] == expected_id
+    pedigree = FamiliesData.from_families({"f": family}).ped_df
+    assert pedigree.set_index("person_id").loc["c", parent_field] == expected_id
 
 
-def test_real_member_with_generated_id_is_replaced_in_place() -> None:
-    family = _family(
-        _person("d"), _person("d.mother", sex="2"), _person("c", dad_id="d"))
+@pytest.mark.parametrize(
+    ("parent_field", "generated_id"),
+    [("mom_id", "p.mother"), ("dad_id", "p.father")],
+)
+def test_real_member_with_generated_id_is_preserved(
+    parent_field: str, generated_id: str,
+) -> None:
+    parent = _person("p")
+    real_member = _person(generated_id, sex="2")
+    real_member.set_attr("phenotype", "original")
+    parents = {"mom_id": "p", "dad_id": "p"}
+    parents[parent_field] = "0"
+    child = _person("c", **parents)
+    family = _family(parent, real_member, child)
+    original_attributes = real_member.to_json()
+    parent_attributes = parent.to_json()
 
     FamilyConnections.add_missing_members(family)
 
-    replaced = family.persons["d.mother"]
-    assert _ids(family) == ["d", "d.mother", "c"]
-    assert replaced.generated is True
-    assert replaced.status == Status.unspecified
-    assert replaced.role == Role.unknown
+    assert family.persons[generated_id] is real_member
+    assert real_member.to_json() == original_attributes
+    assert family.persons["p"] is parent
+    assert parent.to_json() == parent_attributes
+    assert family.persons["c"] is child
+    new_parent_id = getattr(child, parent_field)
+    assert new_parent_id not in {"p", generated_id, "c"}
+    assert family.persons[new_parent_id].generated is True
+    first_members = family.full_members
+
+    FamilyConnections.add_missing_members(family)
+
+    assert family.full_members == first_members
+    assert len(family.full_members) == 4
+
+
+@pytest.mark.parametrize("parent_field", ["mom_id", "dad_id"])
+def test_shared_missing_parent_avoids_existing_generated_people(
+    parent_field: str,
+) -> None:
+    parents = {"mom_id": "p", "dad_id": "p"}
+    parents[parent_field] = "0"
+    generated_id = {"mom_id": "p.mother", "dad_id": "p.father"}[parent_field]
+    existing = _person(generated_id)
+    existing.set_attr("generated", value=True)
+    suffixed = _person(f"{generated_id}.1")
+    child1 = _person("c1", **parents)
+    child2 = _person("c2", **parents)
+    family = _family(_person("p"), existing, suffixed, child1, child2)
+
+    FamilyConnections.add_missing_members(family)
+    first_ids = _ids(family)
+    FamilyConnections.add_missing_members(family)
+
+    new_parent_id = getattr(child1, parent_field)
+    assert new_parent_id not in {
+        "p", generated_id, suffixed.person_id, "c1", "c2"}
+    assert getattr(child2, parent_field) == new_parent_id
+    assert family.persons[generated_id] is existing
+    assert family.persons[suffixed.person_id] is suffixed
+    assert family.persons[new_parent_id].generated is True
+    assert len(family.full_members) == 6
+    assert _ids(family) == first_ids
 
 
 # add_ranks
@@ -260,16 +325,18 @@ def test_trio_child_ranks_below_parents() -> None:
     assert _ranks(connections) == {"c": 1, "m": 0, "d": 0}
 
 
-def test_second_call_flips_trio_ranks() -> None:
+def test_second_call_keeps_trio_ranks() -> None:
     connections = _trio_child_first()
     connections.add_ranks()
+    first_ranks = _ranks(connections)
+    assert first_ranks == {"c": 1, "m": 0, "d": 0}
 
     connections.add_ranks()
 
-    assert _ranks(connections) == {"c": 0, "m": 1, "d": 1}
+    assert _ranks(connections) == first_ranks
 
 
-def test_three_generations_get_three_ranks() -> None:
+def test_second_call_keeps_three_generation_ranks() -> None:
     connections = FamilyConnections.from_family(_family(
         _person("gm", sex="2"), _person("gd"),
         _person("m", "gm", "gd", sex="2"), _person("d"),
@@ -278,14 +345,18 @@ def test_three_generations_get_three_ranks() -> None:
     assert connections is not None
 
     connections.add_ranks()
+    first_ranks = _ranks(connections)
+    assert first_ranks == {"gm": 0, "gd": 0, "m": 1, "d": 1, "c": 2}
 
-    assert _ranks(connections) == {"gm": 0, "gd": 0, "m": 1, "d": 1, "c": 2}
+    connections.add_ranks()
+
+    assert _ranks(connections) == first_ranks
 
 
-def test_preset_rank_stops_add_rank_at_that_individual() -> None:
+def test_preset_rank_is_recalculated_from_connections() -> None:
     connections = _trio_child_first()
     connections.id_to_individual["c"].rank = 5
 
     connections.add_ranks()
 
-    assert _ranks(connections) == {"c": 0, "m": 5, "d": 5}
+    assert _ranks(connections) == {"c": 1, "m": 0, "d": 0}

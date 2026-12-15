@@ -430,7 +430,8 @@ optional arguments:
         indicates that the provided pedigree file has no role
         column. If this argument is provided, the import tool
         will guess the roles of individuals and write them in
-        a "role" column.
+        a "role" column. With ``--ped-no-header``, no ``--ped-role``
+        index is required.
 
     --ped-proband PED_PROBAND
         specify the name of the column in the pedigree file
@@ -440,8 +441,12 @@ optional arguments:
 
     --ped-no-header
         indicates that the provided pedigree file has no
-        header. The pedigree column arguments will accept
-        indices if this argument is given. [default: False]
+        header. Explicit zero-based numeric indices are required for
+        ``--ped-family``, ``--ped-person``, ``--ped-mom``, ``--ped-dad``,
+        ``--ped-sex``, ``--ped-status`` and ``--ped-role``.
+        With ``--ped-no-role``, omit ``--ped-role``.
+        If supplied, ``--ped-proband`` must also be a numeric index.
+        No column positions are inferred. [default: False]
 
     --ped-file-format PED_FILE_FORMAT
         Families file format. It should `pedigree` or
@@ -498,9 +503,10 @@ family id, role, status, sex, etc. For example, see the case of the
 
 The `ped2ped.py` tool can also process pedigree files without headers.
 One such file is ``example_families_without_header.ped``.
-In this case, we have to map the column's index to a specific column name. The same way we mapped
-'Family_id' to the family id column in the upper example, here we map the first column to family id
-(Keep in mind the column indices begin from 0). See the example below:
+Use explicit numeric indices for every required column. Indices begin at 0.
+GPF does not infer column positions. The example below has the father at
+index 2 and the mother at index 3. Canonical GPF files have the mother
+before the father, so map the indices to the actual order in your input file.
 
 .. code-block::
 
@@ -508,6 +514,19 @@ In this case, we have to map the column's index to a specific column name. The s
     --ped-no-header --ped-family 0 --ped-person 1 --ped-dad 2 --ped-mom 3 \
     --ped-sex 4 --ped-status 5 --ped-role 6 \
     --ped-layout-mode generate -o example_families_from_no_header.ped
+
+For a six-column file without roles, supply all six required indices and
+``--ped-no-role``. Omit ``--ped-role`` so GPF infers the roles.
+For example, a file with the mother before the father uses:
+
+.. code-block:: bash
+
+    ped2ped.py families_without_roles.ped \
+    --ped-no-header --ped-no-role --ped-family 0 --ped-person 1 \
+    --ped-mom 2 --ped-dad 3 --ped-sex 4 --ped-status 5
+
+The optional ``--ped-proband`` mapping is validated only when supplied.
+With ``--ped-no-header``, its value must be a numeric column index.
 
 Visualize a pedigree file into a PDF file
 #########################################

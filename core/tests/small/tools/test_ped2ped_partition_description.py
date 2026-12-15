@@ -90,6 +90,21 @@ def test_no_partition_description_leaves_families_unchanged(
     assert not _has_any_family_bin(families)
 
 
+@pytest.mark.parametrize("partition_description", [None, ""])
+def test_no_partition_description_leaves_empty_families_unchanged(
+    partition_description: str | None,
+) -> None:
+    families = FamiliesData.from_families({})
+    ped_df = families.ped_df
+
+    result = _handle_partition_description(
+        families,
+        argparse.Namespace(partition_description=partition_description))
+
+    assert result is families
+    assert families.ped_df is ped_df
+
+
 def test_conf_family_bins_set_every_person_of_each_family(
     families: FamiliesData,
     family_bin_conf: pathlib.Path,
@@ -213,6 +228,12 @@ def test_no_family_bins_raises_and_keeps_cache(
 ) -> None:
     conf = tmp_path / "pd.conf"
     conf.write_text(content)
+    families["f1"].persons["f1.dad"].set_attr("family_bin", 7)
+    persons_before = [
+        person.to_json()
+        for family in families.values()
+        for person in family.persons.values()
+    ]
     ped_df = families.ped_df
 
     with pytest.raises(ValueError, match=r"does not define family bins\."):
@@ -221,7 +242,11 @@ def test_no_family_bins_raises_and_keeps_cache(
             argparse.Namespace(partition_description=str(conf)))
 
     assert families._ped_df is ped_df
-    assert not _has_any_family_bin(families)
+    assert [
+        person.to_json()
+        for family in families.values()
+        for person in family.persons.values()
+    ] == persons_before
 
 
 @pytest.mark.parametrize("suffix", [".txt", ".yml"])
@@ -258,23 +283,27 @@ def test_missing_file_raises(
                 partition_description=str(tmp_path / "missing.conf")))
 
 
-def test_empty_families_without_family_bins_raise_nothing(
+@pytest.mark.parametrize("content", [
+    pytest.param(
+        "[region_bin]\nchromosomes = 1\nregion_length = 100\n",
+        id="region-only"),
+    pytest.param("", id="empty"),
+    pytest.param("[family_bin]\nfamily_bin_size=0\n", id="zero-size"),
+])
+def test_empty_families_without_family_bins_raise_and_keep_cache(
     tmp_path: pathlib.Path,
+    content: str,
 ) -> None:
-    conf = _write(tmp_path / "pd.conf", """
-        [region_bin]
-        chromosomes = 1
-        region_length = 100
-        """)
+    conf = _write(tmp_path / "pd.conf", content)
     families = FamiliesData.from_families({})
-    families._ped_df = pd.DataFrame()
+    ped_df = families.ped_df
 
-    result = _handle_partition_description(
-        families,
-        argparse.Namespace(partition_description=str(conf)))
+    with pytest.raises(ValueError, match=r"does not define family bins\."):
+        _handle_partition_description(
+            families,
+            argparse.Namespace(partition_description=str(conf)))
 
-    assert result is families
-    assert families._ped_df is None
+    assert families.ped_df is ped_df
 
 
 @pytest.mark.parametrize("with_pd", [True, False])

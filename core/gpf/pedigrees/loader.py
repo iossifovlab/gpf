@@ -212,7 +212,8 @@ class FamiliesLoader(CLILoader):
                 "role "
                 "column. If this argument is provided, the import tool will "
                 "guess "
-                "the roles of individuals and write them in a 'role' column.",
+                "the roles of individuals and write them in a 'role' column. "
+                "With --ped-no-header, --ped-role is not required.",
             ),
             CLIArgument(
                 "--ped-proband",
@@ -243,8 +244,12 @@ class FamiliesLoader(CLILoader):
                 action="store_true",
                 default_value=False,
                 help_text="indicates that the provided pedigree"
-                " file has no header. The pedigree column arguments"
-                " will accept indices if this argument is given."
+                " file has no header. Explicit zero-based numeric indices"
+                " are required for --ped-family, --ped-person, --ped-mom,"
+                " --ped-dad, --ped-sex, --ped-status and --ped-role."
+                " With --ped-no-role, omit --ped-role. No column positions"
+                " are inferred. If supplied, --ped-proband must also be"
+                " a numeric index."
                 " [default: %(default)s]",
             ),
             CLIArgument(
@@ -306,20 +311,63 @@ class FamiliesLoader(CLILoader):
             "ped_role",
             "ped_proband",
         }
-        assert argv.ped_file_format in ("simple", "pedigree")
-        assert argv.ped_layout_mode in ("generate", "load")
+        for option, allowed in (
+            ("ped_file_format", ("simple", "pedigree")),
+            ("ped_layout_mode", ("generate", "load")),
+        ):
+            value = getattr(argv, option)
+            if value not in allowed:
+                name = "--" + option.replace("_", "-")
+                raise ValueError(
+                    f"{name}: invalid value {value!r}; "
+                    f"allowed values: {', '.join(allowed)}")
 
         res: dict[str, Any] = {}
 
         res["ped_no_header"] = str2bool(argv.ped_no_header)
         res["ped_no_role"] = str2bool(argv.ped_no_role)
 
+        missing_columns = []
+        defaults = cls.cli_defaults()
+        if res["ped_no_header"]:
+            required = [
+                "ped_family", "ped_person", "ped_mom", "ped_dad",
+                "ped_sex", "ped_status",
+            ]
+            if not res["ped_no_role"]:
+                required.append("ped_role")
+            missing_columns = [
+                col for col in required
+                if getattr(argv, col) in (None, defaults[col])
+            ]
+
         for col in ped_ped_args:
+            if col in missing_columns:
+                continue
             ped_value = getattr(argv, col)
+            if res["ped_no_header"] and res["ped_no_role"] \
+                    and col == "ped_role" \
+                    and ped_value in (None, defaults[col]):
+                continue
             if not res["ped_no_header"] or col not in columns:
                 res[col] = ped_value
             elif ped_value is not None and col in columns:
-                res[col] = int(ped_value)
+                try:
+                    res[col] = int(ped_value)
+                except (TypeError, ValueError) as error:
+                    option = "--" + col.replace("_", "-")
+                    raise ValueError(
+                        f"{option} requires a numeric column index "
+                        f"with --ped-no-header; got {ped_value!r}",
+                    ) from error
+
+        if missing_columns:
+            missing = [
+                "--" + col.replace("_", "-") for col in missing_columns
+            ]
+            raise ValueError(
+                "--ped-no-header requires explicit numeric indices for: "
+                + ", ".join(missing))
 
         return [filename], res
 

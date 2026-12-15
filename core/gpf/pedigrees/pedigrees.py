@@ -117,8 +117,9 @@ class FamilyConnections:
         """Give a member with one parent an ID for the other parent."""
         if member.mom_id is None:
             assert member.dad_id is not None
-            mom_id = member.dad_id + ".mother"
             if member.dad_id not in missing_mother_fathers:
+                mom_id = FamilyConnections._unused_parent_id(
+                    family, new_members, member.dad_id + ".mother")
                 missing_mother_fathers[member.dad_id] = Person(
                     person_id=mom_id,
                     family_id=family.family_id,
@@ -130,11 +131,13 @@ class FamilyConnections:
                     generated=True,
                 )
                 new_members.append(missing_mother_fathers[member.dad_id])
-            member.mom_id = mom_id
+            member.mom_id = missing_mother_fathers[member.dad_id].person_id
+            member.set_attr("mom_id", member.mom_id)
         elif member.dad_id is None:
             assert member.mom_id is not None
-            dad_id = member.mom_id + ".father"
             if member.mom_id not in missing_father_mothers:
+                dad_id = FamilyConnections._unused_parent_id(
+                    family, new_members, member.mom_id + ".father")
                 missing_father_mothers[member.mom_id] = Person(
                     person_id=dad_id,
                     family_id=family.family_id,
@@ -146,7 +149,25 @@ class FamilyConnections:
                     generated=True,
                 )
                 new_members.append(missing_father_mothers[member.mom_id])
-            member.dad_id = dad_id
+            member.dad_id = missing_father_mothers[member.mom_id].person_id
+            member.set_attr("dad_id", member.dad_id)
+
+    @staticmethod
+    def _unused_parent_id(
+        family: Family, new_members: list[Person], base_id: str,
+    ) -> str:
+        """Allocate an ID distinct from existing people and named parents."""
+        reserved_ids = {
+            person_id
+            for person in family.full_members + new_members
+            for person_id in (person.person_id, person.mom_id, person.dad_id)
+        }
+        parent_id = base_id
+        suffix = 1
+        while parent_id in reserved_ids:
+            parent_id = f"{base_id}.{suffix}"
+            suffix += 1
+        return parent_id
 
     @staticmethod
     def _add_absent_parents(
@@ -160,7 +181,7 @@ class FamilyConnections:
         assert member.dad_id is not None
         mother = id_to_individual[member.mom_id]
         father = id_to_individual[member.dad_id]
-        if mother.member is None and mother not in new_members:
+        if mother.member is None:
             mother.member = Person(
                 person_id=member.mom_id,
                 family_id=family.family_id,
@@ -172,7 +193,7 @@ class FamilyConnections:
                 generated=True,
             )
             new_members.append(mother.member)
-        if father.member is None and father not in new_members:
+        if father.member is None:
             father.member = Person(
                 person_id=member.dad_id,
                 family_id=family.family_id,
@@ -297,6 +318,8 @@ class FamilyConnections:
             for member in self.id_to_individual.values():
                 member.rank = 0
         elif len(self.members) > 0:
+            for member in self.id_to_individual.values():
+                member.rank = Individual.NO_RANK
             is_rank_set = False
             for member in self.id_to_individual.values():
                 if len(member.mating_units) != 0:
@@ -1003,11 +1026,11 @@ class SandwichInstance:
             SandwichInstance: The created SandwichInstance object.
         """
         required_graph = nx.Graph()
-        required_graph.add_nodes_from(all_vertices)
+        required_graph.add_nodes_from(sorted(all_vertices))
         required_graph.add_edges_from(required_set)
 
         forbidden_graph = nx.Graph()
-        forbidden_graph.add_nodes_from(all_vertices)
+        forbidden_graph.add_nodes_from(sorted(all_vertices))
         forbidden_graph.add_edges_from(forbidden_set)
 
         return SandwichInstance(all_vertices, required_graph, forbidden_graph)
@@ -1096,7 +1119,7 @@ class SandwichSolver:
         initial_realization: list[Realization] = []
         current_iteration = 0
 
-        for i, vertex in enumerate(sandwich_instance.vertices):
+        for i, vertex in enumerate(sorted(sandwich_instance.vertices)):
             # pylint: disable=protected-access
             initial_realization.append(
                 Realization(
@@ -1112,7 +1135,9 @@ class SandwichSolver:
                 ),
             )
 
-        realizations_queue = deque(sorted(initial_realization, key=str))
+        # The queue is a stack: visit the smallest person IDs first.
+        realizations_queue = deque(sorted(
+            initial_realization, key=str, reverse=True))
 
         visited_realizations = set()
 
@@ -1138,7 +1163,7 @@ class SandwichSolver:
 
             can_extend_f = realization.can_extend
 
-            for vertex in other_vertices:
+            for vertex in sorted(other_vertices, reverse=True):
 
                 can_extend = can_extend_f(vertex)
 

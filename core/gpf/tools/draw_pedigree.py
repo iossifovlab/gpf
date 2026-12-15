@@ -160,7 +160,10 @@ def main(argv: list[str] | None = None) -> None:
 
     logging.getLogger("matplotlib").setLevel(logging.WARNING)
 
-    filenames, params = FamiliesLoader.parse_cli_arguments(args)
+    try:
+        filenames, params = FamiliesLoader.parse_cli_arguments(args)
+    except ValueError as error:
+        parser.error(str(error))
     filename = filenames[0]
 
     families_loader = FamiliesLoader(filename, **params)

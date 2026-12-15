@@ -1,18 +1,89 @@
 # pylint: disable=W0621,C0114,C0116,W0212,W0613
 import logging
 import pathlib
+import subprocess
 import sys
 import textwrap
+from collections.abc import Callable
 
 import pandas as pd
 import pytest
+from box import Box
 from gain.genomic_resources.testing import setup_pedigree
 from pytest_mock import MockerFixture
 
 from gpf.pedigrees.loader import FamiliesLoader
+from gpf.tools.dae2vcf import parse_cli_arguments as parse_dae2vcf
+from gpf.tools.denovo2vcf import parse_cli_arguments as parse_denovo2vcf
+from gpf.tools.liftover_tools import DenovoLiftoverTool
 from gpf.tools.ped2ped import main
+from gpf.tools.simple_study_import import cli_arguments as parse_simple_import
+from gpf.tools.vcf2tsv import parse_cli_arguments as parse_vcf2tsv
 
 pytestmark = pytest.mark.usefixtures("clean_genomic_context")
+
+
+@pytest.mark.parametrize(
+    "parse",
+    [parse_dae2vcf, parse_denovo2vcf, parse_vcf2tsv,
+     lambda args: DenovoLiftoverTool().run(args)],
+    ids=["dae2vcf", "denovo2vcf", "vcf2tsv", "denovo_liftover"],
+)
+def test_variant_tools_report_bad_pedigree_options_before_loading_resources(
+    parse: Callable[[list[str]], object],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        parse(["missing.ped", "missing.variants", "--ped-no-header"])
+
+    assert excinfo.value.code == 2
+    assert "error: --ped-no-header requires" in capsys.readouterr().err
+
+
+def test_simple_import_reports_bad_pedigree_options(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        parse_simple_import(Box(), ["missing.ped", "--ped-no-header"])
+
+    assert excinfo.value.code == 2
+    assert "error: --ped-no-header requires" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("tool", ["ped2ped", "draw_pedigree"])
+@pytest.mark.parametrize(
+    ("options", "diagnostic"),
+    [
+        (["--ped-layout-mode", "invalid"],
+         ("--ped-layout-mode: invalid value 'invalid'; "
+          "allowed values: generate, load")),
+        (["--ped-file-format", "invalid"],
+         ("--ped-file-format: invalid value 'invalid'; "
+          "allowed values: simple, pedigree")),
+        (["--ped-no-header", "--ped-family", "0"],
+         ("--ped-no-header requires explicit numeric indices for: "
+          "--ped-person, --ped-mom, --ped-dad, --ped-sex, "
+          "--ped-status, --ped-role")),
+    ],
+)
+def test_invalid_pedigree_options_exit_before_reading_input(
+    tool: str, options: list[str], diagnostic: str,
+    tmp_path: pathlib.Path,
+) -> None:
+    missing_input = tmp_path / "missing.ped"
+
+    result = subprocess.run(
+        [sys.executable, "-m", f"gpf.tools.{tool}",
+         str(missing_input), *options],
+        capture_output=True, text=True, check=False,
+    )
+
+    assert result.returncode == 2
+    assert "usage:" in result.stderr
+    assert f"error: {diagnostic}" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert "FileNotFoundError" not in result.stderr
+    assert list(tmp_path.iterdir()) == []
 
 
 @pytest.fixture

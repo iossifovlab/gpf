@@ -365,8 +365,9 @@ class OffsetLayoutDrawer:
             ] for member in family
         ]
 
-        axes.table = plt.table(  # type: ignore
-            cellText=table_vals, colLabels=col_labels, loc="center",
+        axes.table(
+            cellText=table_vals,  # type: ignore[arg-type]
+            colLabels=col_labels, loc="center",
         )
 
     @staticmethod

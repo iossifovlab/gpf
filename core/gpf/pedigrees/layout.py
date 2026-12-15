@@ -265,8 +265,11 @@ class Layout:
                 m for m in family.full_members
                 if m.person_id in component
             ]
-            fam = Family.from_persons(members)
-            fc = FamilyConnections.from_family(fam)
+            # Use a component view without reindexing the shared people.
+            # Missing parents were handled on the original family above.
+            fam = Family(family.family_id)
+            fam.persons = {m.person_id: m for m in members}
+            fc = FamilyConnections.from_family(fam, add_missing_members=False)
             layouts.append(Layout._build_family_layout(fam, fc))
 
         x_offset = 0.0
@@ -692,7 +695,8 @@ class Layout:
 
         other_moved = 0
         if to_move:
-            other_moved = self._move(list(to_move), to_move_offset, excluded)
+            other_moved = self._move(
+                list(to_move), to_move_offset, excluded, min_gap)
 
         return len(individuals) + other_moved
 

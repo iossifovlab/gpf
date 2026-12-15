@@ -27,6 +27,10 @@ def _handle_partition_description(
         partition_descriptor = PartitionDescriptor.parse(
             args.partition_description,
         )
+        if not partition_descriptor.has_family_bins():
+            raise ValueError(
+                f"Partition <{partition_descriptor.serialize()}> "
+                "does not define family bins.")
         for family in families.values():
             family_bin = partition_descriptor.make_family_bin(
                 family.family_id)
@@ -98,9 +102,12 @@ def main(argv: list[str] | None = None) -> None:
         argv = sys.argv[1:]
 
     args = parser.parse_args(argv)
+    try:
+        filenames, params = FamiliesLoader.parse_cli_arguments(args)
+    except ValueError as error:
+        parser.error(str(error))
     VerbosityConfiguration.set(args)
     context_providers_init(**vars(args))
-    filenames, params = FamiliesLoader.parse_cli_arguments(args)
     filename = filenames[0]
 
     logger.info("PED PARAMS: %s", params)

@@ -149,7 +149,25 @@ def test_child_of_dad_without_mom_is_unknown() -> None:
     assert _roles(family)["hs"] == Role.unknown
 
 
-def test_absent_step_dad_id_raises_key_error() -> None:
+@pytest.mark.parametrize("mom_id,dad_id", [
+    ("mom", "dad"),
+    ("mom", "0"),
+    ("0", "dad"),
+])
+def test_identical_parent_ids_keep_sibling_role(
+    mom_id: str, dad_id: str,
+) -> None:
+    family = _load_family([
+        ("dad", "0", "0", "M", "1"),
+        ("mom", "0", "0", "F", "1"),
+        ("prb", mom_id, dad_id, "M", "2"),
+        ("sib", mom_id, dad_id, "F", "1"),
+    ])
+
+    assert family.persons["sib"].role == Role.sib
+
+
+def test_absent_step_dad_record_keeps_maternal_half_sibling() -> None:
     rows = [
         ("dad", "0", "0", "M", "1"),
         ("mom", "0", "0", "F", "1"),
@@ -157,11 +175,13 @@ def test_absent_step_dad_id_raises_key_error() -> None:
         ("hs", "mom", "sdX", "F", "1"),
     ]
 
-    with pytest.raises(KeyError, match="sdX"):
-        _load_family(rows)
+    family = _load_family(rows)
+
+    assert family.persons["hs"].role == Role.maternal_half_sibling
+    assert "sdX" not in family.persons
 
 
-def test_absent_step_mom_id_raises_key_error() -> None:
+def test_absent_step_mom_record_keeps_paternal_half_sibling() -> None:
     rows = [
         ("dad", "0", "0", "M", "1"),
         ("mom", "0", "0", "F", "1"),
@@ -169,8 +189,10 @@ def test_absent_step_mom_id_raises_key_error() -> None:
         ("hs", "smX", "dad", "F", "1"),
     ]
 
-    with pytest.raises(KeyError, match="smX"):
-        _load_family(rows)
+    family = _load_family(rows)
+
+    assert family.persons["hs"].role == Role.paternal_half_sibling
+    assert "smX" not in family.persons
 
 
 def test_step_parents_and_half_siblings_on_both_sides() -> None:
@@ -229,7 +251,7 @@ def test_absent_dad_id_of_proband_keeps_step_dad() -> None:
     assert roles["hs"] == Role.maternal_half_sibling
 
 
-def test_dad_with_unspecified_sex_gets_no_step_mom() -> None:
+def test_dad_with_unspecified_sex_gets_step_mom_and_half_sibling() -> None:
     family = _load_family([
         ("dad", "0", "0", "0", "1"),
         ("mom", "0", "0", "F", "1"),
@@ -241,11 +263,11 @@ def test_dad_with_unspecified_sex_gets_no_step_mom() -> None:
     roles = _roles(family)
 
     assert roles["dad"] == Role.dad
-    assert roles["sm"] == Role.unknown
-    assert roles["hs"] == Role.unknown
+    assert roles["sm"] == Role.step_mom
+    assert roles["hs"] == Role.paternal_half_sibling
 
 
-def test_mom_with_male_sex_gets_no_step_dad() -> None:
+def test_mom_with_male_sex_gets_step_dad_and_half_sibling() -> None:
     family = _load_family([
         ("dad", "0", "0", "M", "1"),
         ("mom", "0", "0", "M", "1"),
@@ -257,8 +279,8 @@ def test_mom_with_male_sex_gets_no_step_dad() -> None:
     roles = _roles(family)
 
     assert roles["mom"] == Role.mom
-    assert roles["sd"] == Role.unknown
-    assert roles["hs"] == Role.unknown
+    assert roles["sd"] == Role.step_dad
+    assert roles["hs"] == Role.maternal_half_sibling
 
 
 def test_uncle_with_child_of_mom_changes_to_step_dad(

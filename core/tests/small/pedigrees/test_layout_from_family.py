@@ -39,7 +39,6 @@ def _xy(layout: Layout, person_id: str) -> tuple[float, float]:
 
 
 def _parents_x(layout: Layout, dad: str, mom: str) -> set[float]:
-    # The left-to-right order of two mates changes between runs.
     return {_xy(layout, dad)[0], _xy(layout, mom)[0]}
 
 
@@ -218,22 +217,63 @@ def test_component_with_missing_father_adds_the_father() -> None:
     assert set(layouts[1].id_to_position) == {"d2", "m2", "p2"}
 
 
-def test_components_reset_member_index_of_the_shared_persons() -> None:
+def test_components_preserve_original_member_indices() -> None:
     family = _family(_TRIO, _SECOND_TRIO)
-    before = [family.persons[p].member_index for p in ("d2", "m2", "p2")]
+    before = {p.person_id: p.member_index for p in family.full_members}
 
-    Layout.from_family(family)
+    layouts = Layout.from_family(family)
+    for layout in layouts:
+        layout.apply_to_family(family)
 
-    assert before == [3, 4, 5]
-    assert [
-        family.persons[p].member_index for p in ("d2", "m2", "p2")
-    ] == [0, 1, 2]
+    assert {
+        p.person_id: p.member_index for p in family.full_members
+    } == before
 
 
-def test_lone_person_member_index_resets_to_zero() -> None:
+def test_lone_person_preserves_original_member_index() -> None:
     family = _family(_TRIO, _LONE)
-    assert family.persons["x1"].member_index == 3
+    before = family.persons["x1"].member_index
 
     Layout.from_family(family)
 
-    assert family.persons["x1"].member_index == 0
+    assert family.persons["x1"].member_index == before == 3
+
+
+@pytest.mark.parametrize("reverse_rows", [False, True])
+@pytest.mark.parametrize("_build", range(8))
+def test_mates_use_person_id_order_for_valid_orientation(
+    *, reverse_rows: bool, _build: int,
+) -> None:
+    rows = [
+        "f1 z_dad 0 0 1 1 dad\n",
+        "f1 a_mom 0 0 2 1 mom\n",
+        "f1 child z_dad a_mom 1 2 prb\n",
+    ]
+    family = _family(*(reversed(rows) if reverse_rows else rows))
+
+    layout, = Layout.from_family(family)
+
+    assert _xy(layout, "a_mom") == (10.0, 50.0)
+    assert _xy(layout, "z_dad") == (53.5, 50.0)
+    assert _xy(layout, "child") == (31.75, 80.0)
+    assert len(layout.lines) == 3
+
+
+@pytest.mark.parametrize("reverse_rows", [False, True])
+def test_mate_connections_take_priority_over_person_id_order(
+    *, reverse_rows: bool,
+) -> None:
+    rows = [
+        "f1 z_dad 0 0 1 1 dad\n",
+        "f1 a_mom 0 0 2 1 mom\n",
+        "f1 b_mom 0 0 2 1 mom\n",
+        "f1 child1 z_dad a_mom 1 2 prb\n",
+        "f1 child2 z_dad b_mom 1 1 sib\n",
+    ]
+    family = _family(*(reversed(rows) if reverse_rows else rows))
+
+    layout, = Layout.from_family(family)
+
+    assert _xy(layout, "a_mom")[0] < _xy(layout, "z_dad")[0]
+    assert _xy(layout, "z_dad")[0] < _xy(layout, "b_mom")[0]
+    assert len(layout.lines) == 6

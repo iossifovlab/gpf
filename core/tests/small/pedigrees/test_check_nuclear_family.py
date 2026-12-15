@@ -3,6 +3,7 @@ from gpf.pedigrees.family import Family, Person
 from gpf.pedigrees.family_tag_builder import (
     _nuclear_parents,
     check_nuclear_family,
+    check_quad_family,
     check_trio_family,
 )
 from gpf.pedigrees.testing import build_family
@@ -159,7 +160,7 @@ def test_family_with_child_of_children_is_not_nuclear() -> None:
     assert check_nuclear_family(fam) is False
 
 
-def test_generated_sib_without_parents_makes_trio_not_nuclear() -> None:
+def test_generated_sib_without_parents_keeps_trio_nuclear() -> None:
     fam = build_family(
         """
             familyId personId dadId momId sex status role generated
@@ -170,7 +171,9 @@ def test_generated_sib_without_parents_makes_trio_not_nuclear() -> None:
         """)
 
     assert len(fam) == 3
-    assert check_nuclear_family(fam) is False
+    assert check_nuclear_family(fam) is True
+    assert check_trio_family(fam) is True
+    assert check_quad_family(fam) is False
 
 
 def test_generated_sib_with_parents_keeps_trio_nuclear() -> None:
@@ -186,6 +189,7 @@ def test_generated_sib_with_parents_keeps_trio_nuclear() -> None:
     assert len(fam) == 3
     assert check_nuclear_family(fam) is True
     assert check_trio_family(fam) is True
+    assert check_quad_family(fam) is False
 
 
 def test_generated_mom_is_not_nuclear() -> None:

@@ -1,7 +1,6 @@
 # pylint: disable=W0621,C0114,C0116,W0212,W0613
 """Pin the paternal step of FamilyRoleBuilder.build_roles."""
 import io
-import logging
 
 import pytest
 
@@ -30,14 +29,6 @@ def _roles(family: Family) -> dict[str, Role | None]:
         person_id: person.role
         for person_id, person in family.persons.items()
     }
-
-
-def _role_changes(caplog: pytest.LogCaptureFixture) -> list[str]:
-    return [
-        r.getMessage() for r in caplog.records
-        if r.levelno == logging.INFO
-        and r.getMessage().startswith("changing role for")
-    ]
 
 
 def _person(
@@ -230,38 +221,41 @@ def test_children_of_all_matings_of_uncle_are_cousins_and_mates_unknown(
     assert roles["wife2"] == Role.unknown
 
 
-def test_mom_sister_of_dad_gets_maternal_grandparents(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    rows = [
+def test_mom_sister_of_dad_gets_paternal_grandparents() -> None:
+    family = _load_family([
         ("pgf", "0", "0", "M", "1"),
         ("pgm", "0", "0", "F", "1"),
         ("dad", "pgm", "pgf", "M", "1"),
         ("mom", "pgm", "pgf", "F", "1"),
         ("prb", "mom", "dad", "M", "2"),
         ("sib", "mom", "dad", "F", "1"),
-    ]
-    with caplog.at_level(
-            logging.INFO, logger="gpf.pedigrees.family_role_builder"):
-        family = _load_family(rows)
+    ])
 
     roles = _roles(family)
 
     assert roles == {
-        "pgf": Role.maternal_grandfather,
-        "pgm": Role.maternal_grandmother,
+        "pgf": Role.paternal_grandfather,
+        "pgm": Role.paternal_grandmother,
         "dad": Role.dad,
         "mom": Role.mom,
         "prb": Role.prb,
         "sib": Role.sib,
     }
-    changes = _role_changes(caplog)
-    assert any(
-        "from paternal_grandfather to maternal_grandfather" in m
-        for m in changes)
-    assert any(
-        "from paternal_grandmother to maternal_grandmother" in m
-        for m in changes)
+
+
+def test_mom_who_is_also_paternal_cousin_keeps_parent_role() -> None:
+    family = _load_family([
+        ("pgf", "0", "0", "M", "1"),
+        ("pgm", "0", "0", "F", "1"),
+        ("dad", "pgm", "pgf", "M", "1"),
+        ("aunt", "pgm", "pgf", "F", "1"),
+        ("mom", "aunt", "0", "F", "1"),
+        ("prb", "mom", "dad", "M", "2"),
+    ])
+
+    roles = _roles(family)
+
+    assert roles["mom"] == Role.mom
 
 
 def _family_with_preset_aunt_role(aunt_role: str | None) -> Family:
@@ -276,14 +270,14 @@ def _family_with_preset_aunt_role(aunt_role: str | None) -> Family:
     ])
 
 
-def test_grandparents_child_with_known_role_is_skipped_with_children(
+def test_preset_aunt_role_is_preserved_while_child_becomes_cousin(
 ) -> None:
     family = _family_with_preset_aunt_role("sib")
 
     FamilyRoleBuilder(family).build_roles()
 
     assert family.persons["aunt"].role == Role.sib
-    assert family.persons["cousin"].role == Role.unknown
+    assert family.persons["cousin"].role == Role.paternal_cousin
 
 
 @pytest.mark.parametrize("aunt_role", ["unknown", None])
@@ -315,7 +309,7 @@ def test_cousin_with_preset_role_becomes_paternal_cousin() -> None:
     assert family.persons["cousin"].role == Role.paternal_cousin
 
 
-def test_direct_call_before_parents_step_gives_dad_uncle_and_prb_cousin(
+def test_paternal_traversal_preserves_direct_family_roles(
 ) -> None:
     family = Family.from_persons([
         _person("pgf", "0", "0", "M"),
@@ -323,15 +317,16 @@ def test_direct_call_before_parents_step_gives_dad_uncle_and_prb_cousin(
         _person("dad", "pgm", "pgf", "M"),
         _person("mom", "0", "0", "F"),
         _person("prb", "mom", "dad", "M", status="2"),
+        _person("sib", "mom", "dad", "F"),
     ])
-    builder = FamilyRoleBuilder(family)
 
-    builder._assign_roles_paternal(family.persons["prb"])
+    FamilyRoleBuilder(family).build_roles()
 
     assert _roles(family) == {
         "pgf": Role.paternal_grandfather,
         "pgm": Role.paternal_grandmother,
-        "dad": Role.paternal_uncle,
-        "mom": None,
-        "prb": Role.paternal_cousin,
+        "dad": Role.dad,
+        "mom": Role.mom,
+        "prb": Role.prb,
+        "sib": Role.sib,
     }

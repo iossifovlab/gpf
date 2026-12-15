@@ -50,7 +50,7 @@ def test_layout_positions(layout_from_family2: list[Layout]) -> None:
     assert layout.positions[0][0].individual.member is not None
     assert (
         layout.positions[0][0].individual.member.person_id
-        == "mom2"
+        == "dad2"
     )
     assert layout.positions[0][0].x == 10.0
     assert layout.positions[0][0].y == 50.0
@@ -59,7 +59,7 @@ def test_layout_positions(layout_from_family2: list[Layout]) -> None:
     assert layout.positions[0][1].individual.member is not None
     assert (
         layout.positions[0][1].individual.member.person_id
-        == "dad2"
+        == "mom2"
     )
     assert layout.positions[0][1].x == 53.5
     assert layout.positions[0][1].y == 50.0
@@ -87,12 +87,12 @@ def test_layout__individuals_by_rank(
     assert layout._individuals_by_rank[0][0].member is not None
     assert (
         layout._individuals_by_rank[0][0].member.person_id
-        == "mom2"
+        == "dad2"
     )
     assert layout._individuals_by_rank[0][1].member is not None
     assert (
         layout._individuals_by_rank[0][1].member.person_id
-        == "dad2"
+        == "mom2"
     )
 
     assert len(layout._individuals_by_rank[1]) == 1
@@ -111,12 +111,12 @@ def test_layout__id_to_position(layout_from_family2: list[Layout]) -> None:
     individual_member = layout._id_to_position[
         layout._individuals_by_rank[0][0]].individual.member
     assert individual_member is not None
-    assert individual_member.person_id == "mom2"
+    assert individual_member.person_id == "dad2"
 
     individual_member = layout._id_to_position[
         layout._individuals_by_rank[0][1]].individual.member
     assert individual_member is not None
-    assert individual_member.person_id == "dad2"
+    assert individual_member.person_id == "mom2"
 
     individual_member = layout._id_to_position[
         layout._individuals_by_rank[1][0]
