@@ -281,11 +281,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = pheno_cli_parser()
     args = parser.parse_args(argv)
     if args.instruments is None:
-        raise ValueError("missing instruments directory parameter")
+        parser.error("missing instruments directory parameter")
     if args.pedigree is None:
-        raise ValueError("missing pedigree filename")
+        parser.error("missing pedigree filename")
     if args.pheno_name is None:
-        raise ValueError("missing pheno db name")
+        parser.error("missing pheno db name")
 
     try:
         import_config = transform_cli_args(args)
@@ -306,7 +306,7 @@ def main(argv: list[str] | None = None) -> int:
                 import_config.work_dir, ".task-log", import_config.id)
         import_pheno_data(import_config, gpf_instance, args)
     except KeyboardInterrupt:
-        return 0
+        return 1
     except ValueError as e:
         traceback.print_exc()
 
@@ -679,7 +679,7 @@ def collect_instruments(
         elif isinstance(config, InstrumentConfig):
             handle_conf(import_config, config, all_instruments)
         else:
-            raise TypeError(f"Encountered invalid type while processing"
+            raise TypeError("Encountered invalid type while processing "
                             f"instrument configurations - {type(config)}")
 
     return list(all_instruments.values())
@@ -709,7 +709,7 @@ def handle_path(
     """Add the instrument files that a raw path matches."""
     path = Path(import_config.input_dir, raw_path)
     matched_paths = list(
-        filter(lambda m: m.suffixes[0] in (".csv", ".txt"),
+        filter(lambda m: m.suffixes and m.suffixes[0] in (".csv", ".txt"),
                _match_instrument_paths(path, raw_path)))
 
     for match in matched_paths:
@@ -741,7 +741,7 @@ def handle_conf(
     person_column = conf.person_column \
         if conf.person_column is not None \
         else import_config.person_column
-    if conf.instrument not in all_instruments:
+    if instrument not in all_instruments:
         all_instruments[instrument] = ImportInstrument(
             [], instrument, delimiter, person_column,
         )

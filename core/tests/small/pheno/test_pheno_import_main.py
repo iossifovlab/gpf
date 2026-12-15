@@ -68,34 +68,42 @@ def test_main_empty_pheno_id_passes_and_task_dirs_end_with_slash(
     assert calls[0].task_log_dir == "/w/.task-log/"
 
 
-def test_main_without_instruments_raises() -> None:
-    with pytest.raises(
-            ValueError, match="missing instruments directory parameter"):
-        main([])
+@pytest.mark.parametrize("argv, message", [
+    ([], "missing instruments directory parameter"),
+    (["-o", "/w"], "missing instruments directory parameter"),
+    (
+        ["-p", "ped.ped", "--pheno-id", "pid"],
+        "missing instruments directory parameter",
+    ),
+    (["-i", "instr"], "missing pedigree filename"),
+    (
+        ["-i", "instr", "--pheno-id", "pid"],
+        "missing pedigree filename",
+    ),
+    (["-i", "instr", "-p", "ped.ped"], "missing pheno db name"),
+])
+def test_main_missing_required_argument_reports_usage_error(
+    argv: list[str],
+    message: str,
+    capsys: pytest.CaptureFixture[str],
+    calls: list[argparse.Namespace],
+) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(argv)
+
+    assert exc.value.code == 2
+    err = capsys.readouterr().err
+    assert "usage:" in err
+    assert f"error: {message}" in err
+    assert calls == []
 
 
-def test_main_checks_instruments_before_pedigree_and_pheno_id() -> None:
-    with pytest.raises(
-            ValueError, match="missing instruments directory parameter"):
-        main(["-o", "/w"])
-
-
-def test_main_without_pedigree_raises() -> None:
-    with pytest.raises(ValueError, match="missing pedigree filename"):
-        main(["-i", "instr"])
-
-
-def test_main_without_pheno_id_raises() -> None:
-    with pytest.raises(ValueError, match="missing pheno db name"):
-        main(["-i", "instr", "-p", "ped.ped"])
-
-
-def test_main_keyboard_interrupt_returns_zero(
+def test_main_keyboard_interrupt_returns_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _raise_from_import(monkeypatch, KeyboardInterrupt())
 
-    assert main(ARGV) == 0
+    assert main(ARGV) != 0
 
 
 def test_main_value_error_returns_two_and_writes_stderr(

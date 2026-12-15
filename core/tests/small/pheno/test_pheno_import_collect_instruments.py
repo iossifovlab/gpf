@@ -94,22 +94,26 @@ def test_missing_path_gives_no_instrument(tmp_path: pathlib.Path) -> None:
     assert not _collect(tmp_path, ["missing.csv"])
 
 
-def test_file_with_no_suffix_in_directory_raises_index_error(
+def test_directory_skips_files_without_suffixes(
     tmp_path: pathlib.Path,
 ) -> None:
     setup_directories(tmp_path, {"d": {"README": "x", "a.csv": "x"}})
 
-    with pytest.raises(IndexError):
-        _collect(tmp_path, ["d"])
+    result = _collect(tmp_path, ["d"])
+
+    assert result == [ImportInstrument(
+        [tmp_path / "d" / "a.csv"], "a", ",", "person_id",
+    )]
 
 
-def test_glob_that_matches_a_directory_raises_index_error(
+def test_glob_skips_a_suffixless_directory(
     tmp_path: pathlib.Path,
 ) -> None:
     setup_directories(tmp_path, {"g": {"sub": {"a.csv": "x"}}})
 
-    with pytest.raises(IndexError):
-        _collect(tmp_path, ["g/*"])
+    result = _collect(tmp_path, ["g/*"])
+
+    assert result == []
 
 
 def test_first_suffix_decides_which_files_are_kept(
@@ -190,15 +194,21 @@ def test_str_and_named_conf_share_one_instrument(
     )]
 
 
-def test_conf_without_instrument_replaces_earlier_instrument(
+@pytest.mark.parametrize("overrides", [
+    {}, {"delimiter": "\t", "person_column": "other_id"},
+])
+def test_conf_without_instrument_preserves_earlier_instrument(
     tmp_path: pathlib.Path,
+    overrides: dict[str, str],
 ) -> None:
     setup_directories(tmp_path, {"a.csv": "x", "a.txt": "x"})
 
-    result = _collect(tmp_path, ["a.csv", InstrumentConfig(path="a.txt")])
+    result = _collect(tmp_path, [
+        "a.csv", InstrumentConfig(path="a.txt", **overrides),
+    ])
 
     assert result == [ImportInstrument(
-        [tmp_path / "a.txt"], "a", ",", "person_id",
+        [tmp_path / "a.csv", tmp_path / "a.txt"], "a", ",", "person_id",
     )]
 
 
@@ -236,7 +246,7 @@ def test_invalid_entry_type_raises_type_error(
 
     with pytest.raises(
         TypeError,
-        match="Encountered invalid type while processinginstrument "
+        match="Encountered invalid type while processing instrument "
               "configurations - <class 'int'>",
     ):
         collect_instruments(config)
