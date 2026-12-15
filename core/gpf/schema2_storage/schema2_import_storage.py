@@ -157,6 +157,7 @@ class Schema2ImportStorage(ImportStorage):
                 "annotation_pipeline",
                 "study",
                 "contigs",
+                "include_reference",
             ],
             [
                 cls._get_partition_description(project).serialize(),
@@ -169,6 +170,7 @@ class Schema2ImportStorage(ImportStorage):
                 annotation_pipeline,
                 study,
                 contigs,
+                str(project.include_reference),
             ])
 
     @classmethod

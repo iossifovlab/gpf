@@ -2,13 +2,14 @@
 import io
 import pathlib
 import textwrap
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import redirect_stdout
 from datetime import datetime
 from glob import glob
 from itertools import groupby
 from operator import itemgetter
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 import pytest_mock
@@ -1598,3 +1599,189 @@ def test_reannotation_with_cached_grr_never_fetches_copied_resources(
     # fetches the resource of the COPIED annotator.
     assert (cache_dir / "t4c8_cached" / "two" / "data.txt").exists()
     assert not (cache_dir / "t4c8_cached" / "three").exists()
+
+
+def _t4c8_vcf_study(
+    instance: GPFInstance,
+    study_id: str,
+    pedigree: str,
+    variants: str,
+    project_config: dict,
+    *,
+    include_reference: bool,
+) -> str:
+    root_path = pathlib.Path(instance.dae_dir)
+    ped_path = setup_pedigree(
+        root_path / study_id / "pedigree" / "in.ped", pedigree)
+    vcf_path = setup_vcf(
+        root_path / study_id / "vcf" / "in.vcf.gz", variants)
+    vcf_study(
+        root_path, study_id,
+        ped_path, [vcf_path],
+        gpf_instance=instance,
+        project_config_update={
+            "processing_config": {"include_reference": include_reference},
+        },
+        project_config_overwrite=project_config,
+    )
+    return f"{root_path}/work_dir/{study_id}"
+
+
+@pytest.fixture
+def t4c8_study_with_reference(
+    t4c8_instance: GPFInstance,
+    t4c8_study_pedigree: str,
+    t4c8_study_variants: str,
+    t4c8_project_config: dict,
+) -> str:
+    return _t4c8_vcf_study(
+        t4c8_instance, "study_with_reference",
+        t4c8_study_pedigree, t4c8_study_variants, t4c8_project_config,
+        include_reference=True)
+
+
+@pytest.fixture
+def t4c8_study_without_reference(
+    t4c8_instance: GPFInstance,
+    t4c8_study_pedigree: str,
+    t4c8_study_variants: str,
+    t4c8_project_config: dict,
+) -> str:
+    return _t4c8_vcf_study(
+        t4c8_instance, "study_without_reference",
+        t4c8_study_pedigree, t4c8_study_variants, t4c8_project_config,
+        include_reference=False)
+
+
+def _allele0_sj_indexes(study_dir: str) -> set[int]:
+    summary_dir = ParquetLoader.load_from_dir(study_dir).layout.summary
+    assert summary_dir is not None
+    result: set[int] = set()
+    for path in glob(f"{summary_dir}/**/*.parquet", recursive=True):
+        rows = pq.read_table(
+            path, columns=["sj_index", "allele_index"]).to_pylist()
+        result.update(
+            row["sj_index"] for row in rows if row["allele_index"] == 0)
+    return result
+
+
+def _reannotate(
+    tmp_path: pathlib.Path, instance: GPFInstance, study_dir: str,
+) -> str:
+    root_path = pathlib.Path(instance.dae_dir) / ".."
+    output_dir = str(tmp_path / "out")
+    cli([
+        study_dir, str(root_path / "new_annotation.yaml"),
+        "-o", output_dir,
+        "-w", str(tmp_path / "work"),
+        "--grr", str(root_path / "grr.yaml"),
+        "-j", "1",
+        "-i", str(pathlib.Path(instance.dae_dir) / "gpf_instance.yaml"),
+    ])
+    return output_dir
+
+
+def test_reannotation_keeps_reference_alleles_of_include_reference_study(
+    tmp_path: pathlib.Path,
+    t4c8_instance: GPFInstance,
+    t4c8_study_with_reference: str,
+) -> None:
+    expected = _allele0_sj_indexes(t4c8_study_with_reference)
+
+    output_dir = _reannotate(
+        tmp_path, t4c8_instance, t4c8_study_with_reference)
+
+    assert expected
+    assert _allele0_sj_indexes(output_dir) == expected
+
+
+def test_reannotation_of_study_without_reference_writes_no_reference_alleles(
+    tmp_path: pathlib.Path,
+    t4c8_instance: GPFInstance,
+    t4c8_study_without_reference: str,
+) -> None:
+    output_dir = _reannotate(
+        tmp_path, t4c8_instance, t4c8_study_without_reference)
+
+    assert _allele0_sj_indexes(output_dir) == set()
+
+
+def test_reannotation_keeps_include_reference_meta_key(
+    tmp_path: pathlib.Path,
+    t4c8_instance: GPFInstance,
+    t4c8_study_with_reference: str,
+) -> None:
+    output_dir = _reannotate(
+        tmp_path, t4c8_instance, t4c8_study_with_reference)
+
+    meta = ParquetLoader.load_from_dir(output_dir).meta
+    assert meta["include_reference"] == "True"
+
+
+def _rewrite_meta(
+    study_dir: str,
+    edit: Callable[[list[dict[str, str]]], list[dict[str, str]]],
+) -> None:
+    meta_path = ParquetLoader.load_from_dir(study_dir).layout.meta
+    table = pq.read_table(meta_path)
+    pq.write_table(
+        pa.Table.from_pylist(edit(table.to_pylist()), schema=table.schema),
+        meta_path)
+
+
+def _delete_meta_key(study_dir: str, key: str) -> None:
+    def edit(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+        kept = [row for row in rows if row["key"] != key]
+        assert len(kept) == len(rows) - 1
+        return kept
+
+    _rewrite_meta(study_dir, edit)
+
+
+def test_reannotation_without_meta_key_keeps_reference_alleles(
+    tmp_path: pathlib.Path,
+    t4c8_instance: GPFInstance,
+    t4c8_study_with_reference: str,
+) -> None:
+    _delete_meta_key(t4c8_study_with_reference, "include_reference")
+    expected = _allele0_sj_indexes(t4c8_study_with_reference)
+
+    output_dir = _reannotate(
+        tmp_path, t4c8_instance, t4c8_study_with_reference)
+
+    assert expected
+    assert _allele0_sj_indexes(output_dir) == expected
+
+
+def _set_meta_value(study_dir: str, key: str, value: str) -> None:
+    _rewrite_meta(study_dir, lambda rows: [
+        {**row, "value": value} if row["key"] == key else row
+        for row in rows
+    ])
+
+
+def test_reannotation_meta_key_wins_over_reference_alleles_in_data(
+    tmp_path: pathlib.Path,
+    t4c8_instance: GPFInstance,
+    t4c8_study_with_reference: str,
+) -> None:
+    _set_meta_value(t4c8_study_with_reference, "include_reference", "False")
+    assert _allele0_sj_indexes(t4c8_study_with_reference)
+
+    output_dir = _reannotate(
+        tmp_path, t4c8_instance, t4c8_study_with_reference)
+
+    assert _allele0_sj_indexes(output_dir) == set()
+
+
+def test_reannotation_without_meta_key_writes_no_reference_alleles(
+    tmp_path: pathlib.Path,
+    t4c8_instance: GPFInstance,
+    t4c8_study_without_reference: str,
+) -> None:
+    _delete_meta_key(t4c8_study_without_reference, "include_reference")
+
+    output_dir = _reannotate(
+        tmp_path, t4c8_instance, t4c8_study_without_reference)
+
+    assert _allele0_sj_indexes(output_dir) == set()

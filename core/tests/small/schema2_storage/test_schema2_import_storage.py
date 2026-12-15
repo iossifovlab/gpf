@@ -1,5 +1,6 @@
 # pylint: disable=W0621,C0114,C0116,W0212,W0613
 from collections.abc import Generator
+from typing import Any
 
 import pyarrow.parquet as pq
 import pytest
@@ -13,9 +14,9 @@ from gpf.testing.acgt_import import acgt_gpf
 from gpf.testing.import_helpers import vcf_study
 
 
-@pytest.fixture(scope="module")
-def import_data(
+def _import_study(
     tmp_path_factory: pytest.TempPathFactory,
+    project_config_update: dict[str, Any] | None = None,
 ) -> Generator[Schema2DatasetLayout, None, None]:
     root_path = tmp_path_factory.mktemp("import_data")
     gpf_instance = acgt_gpf(root_path)
@@ -44,10 +45,36 @@ chr3   1    .  A   G,TA .    .      .    GT     0/1  0/1  0/0
         root_path,
         "study", ped_path, [vcf_path],
         gpf_instance=gpf_instance,
+        project_config_update=project_config_update,
         project_config_overwrite={"destination": {"storage_type": "schema2"}},
     )
     yield create_schema2_dataset_layout(f"{root_path}/work_dir/study")
     gpf_instance.shutdown()
+
+
+@pytest.fixture(scope="module")
+def import_data(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Generator[Schema2DatasetLayout, None, None]:
+    yield from _import_study(tmp_path_factory)
+
+
+@pytest.fixture(scope="module")
+def import_data_with_reference(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Generator[Schema2DatasetLayout, None, None]:
+    yield from _import_study(
+        tmp_path_factory,
+        {"processing_config": {"include_reference": True}},
+    )
+
+
+def _read_meta(layout: Schema2DatasetLayout) -> dict[str, str]:
+    meta_file = pq.ParquetFile(layout.meta)
+    meta = {row["key"]: row["value"]
+            for row in meta_file.read().to_pylist()}
+    meta_file.close()
+    return meta
 
 
 def test_schema2_import_metadata(import_data: Schema2DatasetLayout) -> None:
@@ -62,3 +89,19 @@ def test_schema2_import_metadata(import_data: Schema2DatasetLayout) -> None:
     assert meta["reference_genome"] == "genome"
     assert "gene_models" in meta
     assert meta["gene_models"] == "empty_gene_models"
+
+
+def test_schema2_import_metadata_records_include_reference(
+    import_data_with_reference: Schema2DatasetLayout,
+) -> None:
+    meta = _read_meta(import_data_with_reference)
+
+    assert meta["include_reference"] == "True"
+
+
+def test_schema2_import_metadata_records_no_include_reference(
+    import_data: Schema2DatasetLayout,
+) -> None:
+    meta = _read_meta(import_data)
+
+    assert meta["include_reference"] == "False"

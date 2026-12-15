@@ -7,8 +7,39 @@ import pytest
 import pytest_mock
 
 from gpf.gpf_instance import GPFInstance
+from gpf.studies.study import GenotypeData
 from gpf.tools.reannotate_instance import ReannotateInstanceTool, cli
 from tests.integration.annotation.conftest import t4c8_study
+
+
+def _reannotate_instance_with_score_two(
+    instance: GPFInstance, work_dir: pathlib.Path,
+) -> None:
+    """Set a default annotation with resource "two" and reannotate."""
+    instance_path = pathlib.Path(instance.dae_dir)
+    (instance_path / "annotation.yaml").write_text(
+        textwrap.dedent(
+            """- position_score:
+                    resource_id: two
+            """),
+    )
+
+    with open(instance_path / "gpf_instance.yaml", "a") as f:
+        f.write(
+            textwrap.dedent(
+                """
+                annotation:
+                    conf_file: annotation.yaml
+                """,
+            ),
+        )
+
+    cli([
+        "-j", "1",  # Single job to avoid using multiprocessing
+        "--work-dir", str(work_dir),
+        "-i", str(instance_path / "gpf_instance.yaml"),
+    ])
+    instance.reload()
 
 
 def test_reannotate_instance_tool(
@@ -27,32 +58,7 @@ def test_reannotate_instance_tool(
     assert all(v.has_attribute("score_one") for v in vs)
     assert not any(v.has_attribute("score_two") for v in vs)
 
-    # Add default annotation config with different score resource
-    instance_path = pathlib.Path(t4c8_instance.dae_dir)
-    (instance_path / "annotation.yaml").write_text(
-        textwrap.dedent(
-            """- position_score:
-                    resource_id: two
-            """),
-    )
-
-    with open(instance_path / "gpf_instance.yaml", "a") as f:
-        f.write(
-            textwrap.dedent(
-                """
-                annotation:
-                    conf_file: annotation.yaml
-                """,
-            ),
-        )
-
-    # Run the reannotate instance tool
-    cli([
-        "-j", "1",  # Single job to avoid using multiprocessing
-        "--work-dir", str(tmp_path),
-        "-i", str(instance_path / "gpf_instance.yaml"),
-    ])
-    t4c8_instance.reload()
+    _reannotate_instance_with_score_two(t4c8_instance, tmp_path)
 
     # Annotations should be updated
     study = t4c8_instance.get_genotype_data("study")
@@ -60,6 +66,36 @@ def test_reannotate_instance_tool(
 
     assert all(v.has_attribute("score_two") for v in vs)
     assert not any(v.has_attribute("score_one") for v in vs)
+
+
+def _reference_alleles(study: GenotypeData) -> set[tuple[str, str]]:
+    """Return the family variants that match by a reference allele.
+
+    Only the reference alleles of the study have a frequency of 60% or
+    more, so each match of the query comes from an allele-0 row.
+    """
+    return {
+        (fv.location, fv.family_id)
+        for fv in study.query_variants(
+            return_reference=True,
+            frequency_filter=[("af_allele_freq", (60.0, None))],
+        )
+    }
+
+
+def test_reannotate_instance_tool_keeps_reference_alleles(
+    t4c8_instance: GPFInstance,
+    tmp_path: pathlib.Path,
+) -> None:
+    t4c8_study(t4c8_instance, include_reference=True)
+    expected = _reference_alleles(t4c8_instance.get_genotype_data("study"))
+
+    _reannotate_instance_with_score_two(t4c8_instance, tmp_path)
+
+    study = t4c8_instance.get_genotype_data("study")
+    assert all(v.has_attribute("score_two") for v in study.query_variants())
+    assert expected
+    assert _reference_alleles(study) == expected
 
 
 def test_reannotate_instance_dry_run_gets_explicit_work_dir(
