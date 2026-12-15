@@ -1,13 +1,14 @@
 # pylint: disable=W0621,C0114,C0116,W0212,W0613
 import pathlib
-import textwrap
 
 from gain.genomic_resources.testing import setup_pedigree, setup_vcf
 
 from gpf.gpf_instance import GPFInstance
 from gpf.studies.study import GenotypeData
 from gpf.testing.import_helpers import vcf_study
-from gpf.tools.reannotate_instance import cli
+from tests.integration.annotation.test_reannotate_instance_tool import (
+    _reannotate_instance_with_score_two,
+)
 
 
 def _denovo_reference_study(instance: GPFInstance) -> None:
@@ -54,36 +55,6 @@ def _denovo_reference_study(instance: GPFInstance) -> None:
             },
         },
     )
-    instance.reload()
-
-
-def _reannotate_instance_with_score_two(
-    instance: GPFInstance, work_dir: pathlib.Path,
-) -> None:
-    """Set a default annotation with resource "two" and reannotate."""
-    instance_path = pathlib.Path(instance.dae_dir)
-    (instance_path / "annotation.yaml").write_text(
-        textwrap.dedent(
-            """- position_score:
-                    resource_id: two
-            """),
-    )
-
-    with open(instance_path / "gpf_instance.yaml", "a") as f:
-        f.write(
-            textwrap.dedent(
-                """
-                annotation:
-                    conf_file: annotation.yaml
-                """,
-            ),
-        )
-
-    cli([
-        "-j", "1",  # Single job to avoid using multiprocessing
-        "--work-dir", str(work_dir),
-        "-i", str(instance_path / "gpf_instance.yaml"),
-    ])
     instance.reload()
 
 
