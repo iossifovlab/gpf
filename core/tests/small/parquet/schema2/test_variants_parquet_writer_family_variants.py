@@ -461,3 +461,26 @@ def test_deserialize_family_record_without_reference_attributes(
         fa.get_attribute("read_counts") for fa in result.family_alt_alleles
     ] == ["alt counts"]
     assert result.family_alleles[0].family_attributes == {}
+
+
+def test_deserialize_family_record_with_reference_attributes(
+    full_variants: list[FullVariant],
+    full_variants_paths: tuple[pathlib.Path, pathlib.Path],
+) -> None:
+    variant = full_variants[ALL_REF_AND_INHERITED]
+    fv = _family_variant_with_read_counts(variant)
+    serializer = JsonVariantsDataSerializer()
+    sv_blob = serializer.serialize_summary(
+        variant.summary_variant, include_reference=True)
+    fv_blob = serializer.serialize_family(fv, include_reference=True)
+    families = FamiliesLoader.load_pedigree_file(
+        str(full_variants_paths[0]))
+
+    result = _BlobQueryVariants(families).deserialize_family_variant(
+        sv_blob, fv_blob)
+
+    assert result is not None
+    assert result.ref_allele.get_attribute("read_counts") == "ref counts"
+    assert [
+        fa.get_attribute("read_counts") for fa in result.family_alt_alleles
+    ] == ["alt counts"]
