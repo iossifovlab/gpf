@@ -8,6 +8,7 @@ from gain.genomic_resources.testing import setup_dae_transmitted
 from gain.utils.regions import Region
 
 from gpf.gpf_instance.gpf_instance import GPFInstance
+from gpf.parquet.partition_descriptor import PartitionDescriptor
 from gpf.pedigrees.families_data import FamiliesData
 from gpf.pedigrees.testing import build_families_data
 from gpf.testing.foobar_import import foobar_gpf
@@ -243,6 +244,31 @@ def test_end_position(
         assert sv.position is not None
         assert sv.end_position is not None
         assert sv.position == sv.end_position
+
+
+def test_reference_allele_freq_is_a_percent(
+    dae_transmitted: DaeTransmittedLoader,
+) -> None:
+    sv, = dae_transmitted.fetch_summary_variants(
+        region=Region("foo", 10, 10))
+
+    assert sv.alleles[0].get_attribute("af_allele_freq") == \
+        pytest.approx(100.0 * 2787 / 2800)
+    assert sv.alleles[1].get_attribute("af_allele_freq") == \
+        pytest.approx(0.49)
+
+
+def test_common_reference_allele_goes_to_common_frequency_bin(
+    dae_transmitted: DaeTransmittedLoader,
+) -> None:
+    sv, = dae_transmitted.fetch_summary_variants(
+        region=Region("foo", 10, 10))
+    partition_descriptor = PartitionDescriptor(rare_boundary=5)
+
+    partition = partition_descriptor.summary_partition(
+        sv.alleles[0], seen_as_denovo=False)
+
+    assert ("frequency_bin", "3") in partition
 
 
 @pytest.mark.parametrize(
