@@ -379,7 +379,9 @@ def _same_rank_edges(individuals: set[Individual]) -> set[_Edge]:
         for i2 in [m.other_parent(i1) for m in i1.mating_units]
         if len(i1.mating_units) > 2
     }
-    same_rank_edges -= multiple_partners_edges
+    same_rank_edges -= multiple_partners_edges | {
+        (i2, i1) for i1, i2 in multiple_partners_edges
+    }
     return same_rank_edges
 
 

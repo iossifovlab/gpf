@@ -1,6 +1,7 @@
 # pylint: disable=C0114,C0116
 import logging
 from collections import deque
+from collections.abc import Callable
 
 import networkx as nx
 import pytest
@@ -186,16 +187,34 @@ def test_two_wives_instance_edges() -> None:
     }
 
 
-def test_three_wives_keeps_the_multiple_partners_edges() -> None:
+def test_three_wives_permits_the_multiple_partners_edges() -> None:
     connections = _connections(_wives(3))
 
     instance = connections.create_sandwich_instance()
 
     forbidden = _edges(instance.forbidden_graph)
     assert len(instance.vertices) == 13
-    assert len(_edges(instance.required_graph)) == 12
-    assert len(forbidden) == 27
-    assert {("h", "w1"), ("h", "w2"), ("h", "w3")} <= forbidden
+    assert _edges(instance.required_graph) == {
+        ("M{h,w1}", "h"), ("M{h,w1}", "w1"),
+        ("M{h,w2}", "h"), ("M{h,w2}", "w2"),
+        ("M{h,w3}", "h"), ("M{h,w3}", "w3"),
+        ("S{k1}", "k1"), ("S{k2}", "k2"), ("S{k3}", "k3"),
+        ("M{h,w1}", "S{k1}"), ("M{h,w2}", "S{k2}"),
+        ("M{h,w3}", "S{k3}"),
+    }
+    assert forbidden == {
+        ("w1", "w2"), ("w1", "w3"), ("w2", "w3"),
+        ("k1", "k2"), ("k1", "k3"), ("k2", "k3"),
+        ("M{h,w1}", "w2"), ("M{h,w1}", "w3"),
+        ("M{h,w2}", "w1"), ("M{h,w2}", "w3"),
+        ("M{h,w3}", "w1"), ("M{h,w3}", "w2"),
+        ("M{h,w1}", "S{k2}"), ("M{h,w1}", "S{k3}"),
+        ("M{h,w2}", "S{k1}"), ("M{h,w2}", "S{k3}"),
+        ("M{h,w3}", "S{k1}"), ("M{h,w3}", "S{k2}"),
+        ("S{k1}", "k2"), ("S{k1}", "k3"),
+        ("S{k2}", "k1"), ("S{k2}", "k3"),
+        ("S{k3}", "k1"), ("S{k3}", "k2"),
+    }
 
 
 def test_mating_unit_joins_only_its_own_sibship() -> None:
@@ -301,13 +320,45 @@ def test_try_solve_of_the_trio_gives_five_intervals() -> None:
     assert {_name(i.vertex) for i in result} == _vertices(instance)
 
 
-def test_three_wives_needs_solve_to_remove_forbidden_edges() -> None:
+@pytest.mark.parametrize(
+    "solver", [SandwichSolver.try_solve, SandwichSolver.solve],
+    ids=["try_solve", "solve"],
+)
+def test_three_wives_has_a_realization(
+    solver: Callable[[SandwichInstance], list[IntervalForVertex] | None],
+) -> None:
     instance = _connections(_wives(3)).create_sandwich_instance()
 
-    assert SandwichSolver.try_solve(instance) is None
-    result = SandwichSolver.solve(instance)
+    result = solver(instance)
+
     assert result is not None
-    assert len(result) == 13
+    assert [(_name(i.vertex), i.left, i.right) for i in result] == [
+        ("k1", 0.0, 2.5),
+        ("S{k1}", 1.5, 5.5),
+        ("h", 3.0, 16.0),
+        ("M{h,w1}", 4.5, 7.0),
+        ("w1", 6.0, 7.0),
+        ("k2", 7.5, 10.0),
+        ("S{k2}", 9.0, 11.5),
+        ("M{h,w2}", 10.5, 13.0),
+        ("w2", 12.0, 13.0),
+        ("k3", 13.5, 17.5),
+        ("M{h,w3}", 15.0, 19.0),
+        ("S{k3}", 16.5, 17.5),
+        ("w3", 18.0, 19.0),
+    ]
+    intervals = {i.vertex: i for i in result}
+    assert set(intervals) == instance.vertices
+    assert all(
+        max(intervals[a].left, intervals[b].left)
+        <= min(intervals[a].right, intervals[b].right)
+        for a, b in instance.required_graph.edges()
+    )
+    assert all(
+        intervals[a].right < intervals[b].left
+        or intervals[b].right < intervals[a].left
+        for a, b in instance.forbidden_graph.edges()
+    )
 
 
 class _StuckDeque(deque[Realization]):
