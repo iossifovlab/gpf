@@ -12,6 +12,9 @@ from contextlib import suppress
 from datetime import datetime
 from typing import Any
 
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
 import yaml
 from gain.annotation.annotate_utils import (
     add_input_files_to_task_graph,
@@ -157,6 +160,7 @@ def produce_schema2_annotation_tasks(  # pylint:disable=R0917
         contig_lens[contig] = genome.get_chrom_length(contig)
 
     regions = produce_regions(target_region, args["region_size"], contig_lens)
+    include_reference = _resolve_include_reference(loader)
     tasks = []
     for idx, region in enumerate(regions):
         tasks.append(task_graph.create_task(
@@ -165,9 +169,31 @@ def produce_schema2_annotation_tasks(  # pylint:disable=R0917
             args=[loader.layout, raw_pipeline, grr.definition,
                   output_dir, idx, Region.from_str(region),
                   args],
+            kwargs={"include_reference": include_reference},
             deps=[],
         ))
     return tasks
+
+
+def _resolve_include_reference(loader: ParquetLoader) -> bool:
+    """Tell whether the summary data of a study holds reference alleles.
+
+    The meta key ``include_reference`` records the choice of the import.
+    A study imported before the key existed has allele-0 summary rows
+    only when its import included the reference alleles.
+    """
+    if "include_reference" in loader.meta:
+        return bool(loader.meta["include_reference"] == "True")
+    summary_dir = loader.layout.summary
+    if summary_dir is None:
+        return False
+    for path in sorted(pathlib.Path(summary_dir).rglob("*.parquet")):
+        allele_index = pq.read_table(
+            path, columns=["allele_index"])["allele_index"]
+        reference = pa.scalar(0, type=allele_index.type)
+        if pc.any(pc.equal(allele_index, reference)).as_py():
+            return True
+    return False
 
 
 def merge_partitions(
@@ -263,6 +289,8 @@ def process_parquet(  # pylint:disable=too-many-positional-arguments
     bucket_idx: int,
     region: Region,
     args: dict[str, Any],
+    *,
+    include_reference: bool = False,
 ) -> None:
     """Process a Parquet dataset for annotation."""
     loader = ParquetLoader(input_layout)
@@ -302,6 +330,7 @@ def process_parquet(  # pylint:disable=too-many-positional-arguments
         annotation_attributes,
         loader.partition_descriptor,
         bucket_index=bucket_idx,
+        include_reference=include_reference,
     )
 
     source: Source

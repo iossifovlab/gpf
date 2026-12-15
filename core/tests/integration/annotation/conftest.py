@@ -89,7 +89,9 @@ def t4c8_instance(
     instance.shutdown()
 
 
-def t4c8_study(instance: GPFInstance) -> str:
+def t4c8_study(
+    instance: GPFInstance, *, include_reference: bool = False,
+) -> str:
     pedigree = textwrap.dedent("""
         familyId personId dadId momId sex status role
         f1.1     mom1     0     0     2   1      mom
@@ -119,6 +121,7 @@ def t4c8_study(instance: GPFInstance) -> str:
         "annotation": [
             {"position_score": {"resource_id": "one"}},
         ],
+        "processing_config": {"include_reference": include_reference},
     }
 
     project_config_update = {
