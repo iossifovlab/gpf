@@ -1742,6 +1742,31 @@ def test_reannotation_without_meta_key_keeps_reference_alleles(
     assert _allele0_sj_indexes(output_dir) == expected
 
 
+def _set_meta_value(study_dir: str, key: str, value: str) -> None:
+    meta_path = ParquetLoader.load_from_dir(study_dir).layout.meta
+    table = pq.read_table(meta_path)
+    rows = table.to_pylist()
+    for row in rows:
+        if row["key"] == key:
+            row["value"] = value
+    pq.write_table(
+        pa.Table.from_pylist(rows, schema=table.schema), meta_path)
+
+
+def test_reannotation_meta_key_wins_over_reference_alleles_in_data(
+    tmp_path: pathlib.Path,
+    t4c8_instance: GPFInstance,
+    t4c8_study_with_reference: str,
+) -> None:
+    _set_meta_value(t4c8_study_with_reference, "include_reference", "False")
+    assert _allele0_sj_indexes(t4c8_study_with_reference)
+
+    output_dir = _reannotate(
+        tmp_path, t4c8_instance, t4c8_study_with_reference)
+
+    assert _allele0_sj_indexes(output_dir) == set()
+
+
 def test_reannotation_without_meta_key_writes_no_reference_alleles(
     tmp_path: pathlib.Path,
     t4c8_instance: GPFInstance,
