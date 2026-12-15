@@ -110,13 +110,22 @@ def _model_bind_mount(
     monkeypatch: pytest.MonkeyPatch, source: pathlib.Path, mount: pathlib.Path,
 ) -> None:
     # Both names are real directories. The mount shares the source inode.
+    # Python 3.14 `Path.lstat()` calls `os.lstat`, not `os.stat`, so
+    # patch both functions with the same mapping.
     stat = os.stat
+    lstat = os.lstat
+
+    def mounted(path):
+        return source if path in (mount, str(mount)) else path
 
     def mounted_stat(path, *args, **kwargs):
-        return stat(source if path in (mount, str(mount)) else path,
-                    *args, **kwargs)
+        return stat(mounted(path), *args, **kwargs)
+
+    def mounted_lstat(path, *args, **kwargs):
+        return lstat(mounted(path), *args, **kwargs)
 
     monkeypatch.setattr(os, "stat", mounted_stat)
+    monkeypatch.setattr(os, "lstat", mounted_lstat)
 
 
 def test_output_mount_with_same_directory_identity_is_rejected(
