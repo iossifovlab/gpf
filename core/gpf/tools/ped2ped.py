@@ -98,9 +98,12 @@ def main(argv: list[str] | None = None) -> None:
         argv = sys.argv[1:]
 
     args = parser.parse_args(argv)
+    try:
+        filenames, params = FamiliesLoader.parse_cli_arguments(args)
+    except ValueError as error:
+        parser.error(str(error))
     VerbosityConfiguration.set(args)
     context_providers_init(**vars(args))
-    filenames, params = FamiliesLoader.parse_cli_arguments(args)
     filename = filenames[0]
 
     logger.info("PED PARAMS: %s", params)

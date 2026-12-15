@@ -122,7 +122,12 @@ def cli_arguments(
     DaeTransmittedLoader.cli_arguments(parser, options_only=True)
     CNVLoader.cli_arguments(parser, options_only=True)
 
-    return parser.parse_args(argv or sys.argv[1:])
+    args = parser.parse_args(argv or sys.argv[1:])
+    try:
+        FamiliesLoader.parse_cli_arguments(args)
+    except ValueError as error:
+        parser.error(str(error))
+    return args
 
 
 def build_import_project(

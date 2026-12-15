@@ -201,6 +201,11 @@ class LiftoverTool(abc.ABC):
             argv = sys.argv[1:]
         assert argv is not None
         self.cli_args = parser.parse_args(argv)
+        if hasattr(self.cli_args, "families"):
+            try:
+                FamiliesLoader.parse_cli_arguments(self.cli_args)
+            except ValueError as error:
+                parser.error(str(error))
 
         VerbosityConfiguration.set(self.cli_args)
         context_providers_init(
