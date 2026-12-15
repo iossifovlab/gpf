@@ -441,22 +441,34 @@ class _BlobQueryVariants(QueryVariantsBase):
         raise NotImplementedError
 
 
+def _round_trip(
+    variant: FullVariant,
+    pedigree_path: pathlib.Path,
+    *,
+    include_reference: bool,
+) -> FamilyVariant:
+    fv = _family_variant_with_read_counts(variant)
+    serializer = JsonVariantsDataSerializer()
+    sv_blob = serializer.serialize_summary(
+        variant.summary_variant, include_reference=include_reference)
+    fv_blob = serializer.serialize_family(
+        fv, include_reference=include_reference)
+    families = FamiliesLoader.load_pedigree_file(str(pedigree_path))
+
+    result = _BlobQueryVariants(families).deserialize_family_variant(
+        sv_blob, fv_blob)
+    assert result is not None
+    return result
+
+
 def test_deserialize_family_record_without_reference_attributes(
     full_variants: list[FullVariant],
     full_variants_paths: tuple[pathlib.Path, pathlib.Path],
 ) -> None:
-    variant = full_variants[ALL_REF_AND_INHERITED]
-    fv = _family_variant_with_read_counts(variant)
-    serializer = JsonVariantsDataSerializer()
-    sv_blob = serializer.serialize_summary(variant.summary_variant)
-    fv_blob = serializer.serialize_family(fv)
-    families = FamiliesLoader.load_pedigree_file(
-        str(full_variants_paths[0]))
+    result = _round_trip(
+        full_variants[ALL_REF_AND_INHERITED], full_variants_paths[0],
+        include_reference=False)
 
-    result = _BlobQueryVariants(families).deserialize_family_variant(
-        sv_blob, fv_blob)
-
-    assert result is not None
     assert [
         fa.get_attribute("read_counts") for fa in result.family_alt_alleles
     ] == ["alt counts"]
@@ -467,19 +479,10 @@ def test_deserialize_family_record_with_reference_attributes(
     full_variants: list[FullVariant],
     full_variants_paths: tuple[pathlib.Path, pathlib.Path],
 ) -> None:
-    variant = full_variants[ALL_REF_AND_INHERITED]
-    fv = _family_variant_with_read_counts(variant)
-    serializer = JsonVariantsDataSerializer()
-    sv_blob = serializer.serialize_summary(
-        variant.summary_variant, include_reference=True)
-    fv_blob = serializer.serialize_family(fv, include_reference=True)
-    families = FamiliesLoader.load_pedigree_file(
-        str(full_variants_paths[0]))
+    result = _round_trip(
+        full_variants[ALL_REF_AND_INHERITED], full_variants_paths[0],
+        include_reference=True)
 
-    result = _BlobQueryVariants(families).deserialize_family_variant(
-        sv_blob, fv_blob)
-
-    assert result is not None
     assert result.ref_allele.get_attribute("read_counts") == "ref counts"
     assert [
         fa.get_attribute("read_counts") for fa in result.family_alt_alleles
