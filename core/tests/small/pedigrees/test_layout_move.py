@@ -178,14 +178,22 @@ def test_min_gap_zero_without_blocker() -> None:
     assert levels.xs("c") == [70.0]
 
 
-def test_recursive_call_drops_min_gap() -> None:
-    # The first push uses min_gap 0, the second push uses 8.0.
+def test_recursive_push_right_keeps_min_gap() -> None:
     levels = _abcd()
 
     moved = levels.move(["b"], 40.0, min_gap=0.0)
 
     assert moved == 3
-    assert levels.xs("a", "b", "c", "d") == [0.0, 70.0, 91.0, 128.0]
+    assert levels.xs("a", "b", "c", "d") == [0.0, 70.0, 91.0, 112.0]
+
+
+def test_recursive_push_left_keeps_min_gap() -> None:
+    levels = _abcd()
+
+    moved = levels.move(["c"], -40.0, min_gap=0.0)
+
+    assert moved == 3
+    assert levels.xs("a", "b", "c", "d") == [-22.0, -1.0, 20.0, 90.0]
 
 
 def test_already_moved_is_not_a_blocker() -> None:

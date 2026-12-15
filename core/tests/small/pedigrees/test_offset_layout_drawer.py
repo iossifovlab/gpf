@@ -74,7 +74,7 @@ def test_draw_without_arguments_draws_the_members_with_the_axis_off() -> None:
 
     ax_pedigree = figure.axes[0]
     assert not ax_pedigree.axison
-    assert [text.get_text() for text in ax_pedigree.texts] == ["m", "d", "c"]
+    assert [text.get_text() for text in ax_pedigree.texts] == ["d", "m", "c"]
     assert len(ax_pedigree.patches) == 4
     assert len(ax_pedigree.lines) == 3
     assert figure.texts == []
@@ -98,7 +98,7 @@ def test_falsy_tags_and_title_add_no_text(
 
     assert len(figure.axes) == 1
     assert [text.get_text() for text in figure.axes[0].texts] == [
-        "m", "d", "c"]
+        "d", "m", "c"]
     assert figure.texts == []
 
 
@@ -158,8 +158,8 @@ def test_family_table_lists_the_members_in_position_order() -> None:
         "status", "role", "layout", "generated", "not_sequenced",
     ]
     assert rows[1:] == [
-        ["f", "m", "", "", "F", "unaffected", "mom", "", "", ""],
         ["f", "d", "", "", "M", "unaffected", "dad", "", "", ""],
+        ["f", "m", "", "", "F", "unaffected", "mom", "", "", ""],
         ["f", "c", "d", "m", "M", "affected", "prb", "", "", ""],
     ]
 
@@ -182,7 +182,7 @@ def test_family_table_lists_the_members_layout_by_layout() -> None:
 
     assert len(layouts) == 2
     assert [row[1] for row in _table_rows(figure)[1:]] == [
-        "m1", "d1", "c1", "m2", "d2", "c2"]
+        "d1", "m1", "c1", "d2", "m2", "c2"]
 
 
 def test_family_table_marks_missing_parents_generated() -> None:
@@ -195,8 +195,8 @@ def test_family_table_marks_missing_parents_generated() -> None:
     figure = drawer.draw()
 
     assert _table_rows(figure)[1:] == [
-        ["f", "m", "", "", "F", "unspecified", "unknown", "", "G", "N"],
         ["f", "d", "", "", "M", "unspecified", "unknown", "", "G", "N"],
+        ["f", "m", "", "", "F", "unspecified", "unknown", "", "G", "N"],
         ["f", "c", "d", "m", "M", "affected", "prb", "", "", ""],
     ]
 

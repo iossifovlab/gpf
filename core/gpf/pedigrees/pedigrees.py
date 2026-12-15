@@ -1026,11 +1026,11 @@ class SandwichInstance:
             SandwichInstance: The created SandwichInstance object.
         """
         required_graph = nx.Graph()
-        required_graph.add_nodes_from(all_vertices)
+        required_graph.add_nodes_from(sorted(all_vertices))
         required_graph.add_edges_from(required_set)
 
         forbidden_graph = nx.Graph()
-        forbidden_graph.add_nodes_from(all_vertices)
+        forbidden_graph.add_nodes_from(sorted(all_vertices))
         forbidden_graph.add_edges_from(forbidden_set)
 
         return SandwichInstance(all_vertices, required_graph, forbidden_graph)
@@ -1119,7 +1119,7 @@ class SandwichSolver:
         initial_realization: list[Realization] = []
         current_iteration = 0
 
-        for i, vertex in enumerate(sandwich_instance.vertices):
+        for i, vertex in enumerate(sorted(sandwich_instance.vertices)):
             # pylint: disable=protected-access
             initial_realization.append(
                 Realization(
@@ -1135,7 +1135,9 @@ class SandwichSolver:
                 ),
             )
 
-        realizations_queue = deque(sorted(initial_realization, key=str))
+        # The queue is a stack: visit the smallest person IDs first.
+        realizations_queue = deque(sorted(
+            initial_realization, key=str, reverse=True))
 
         visited_realizations = set()
 
@@ -1161,7 +1163,7 @@ class SandwichSolver:
 
             can_extend_f = realization.can_extend
 
-            for vertex in other_vertices:
+            for vertex in sorted(other_vertices, reverse=True):
 
                 can_extend = can_extend_f(vertex)
 
