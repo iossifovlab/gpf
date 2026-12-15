@@ -1210,7 +1210,7 @@ def test_families_tags_download(
         "tag_missing_dad_family\tmember_index\tphenotype"
     )
     assert (
-        "f2.1\tmom1\t0\t0\tF\tunaffected\tmom\tmom1\t1:10.0,50.0\t"
+        "f2.1\tmom1\t0\t0\tF\tunaffected\tmom\tmom1\t1:53.5,50.0\t"
         "False\tFalse\tTrue\tFalse\tTrue\tTrue\tFalse\tFalse\tFalse\t"
         "False\tTrue\tFalse\tTrue\tTrue\tFalse\tFalse\tFalse\t"
         "True\tFalse\tFalse\t0\tunaffected"
