@@ -27,6 +27,10 @@ def _handle_partition_description(
         partition_descriptor = PartitionDescriptor.parse(
             args.partition_description,
         )
+        if not partition_descriptor.has_family_bins():
+            raise ValueError(
+                f"Partition <{partition_descriptor.serialize()}> "
+                "does not define family bins.")
         for family in families.values():
             family_bin = partition_descriptor.make_family_bin(
                 family.family_id)
