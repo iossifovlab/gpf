@@ -25,7 +25,7 @@ def test_forced_value_type_uses_force_type_inference() -> None:
     assert report.values_domain == "1, 2"
 
 
-def test_none_values_stay_none_and_are_not_counted_without() -> None:
+def test_none_values_stay_none_and_are_counted_without() -> None:
     values, report = inference_reference_impl(
         ["1", None, "2"], InferenceConfig())
 
@@ -33,7 +33,7 @@ def test_none_values_stay_none_and_are_not_counted_without() -> None:
     assert report.value_type is int
     assert report.count_total == 3
     assert report.count_with_values == 2
-    assert report.count_without_values == 0
+    assert report.count_without_values == 1
     assert report.values_domain == "1, 2"
     assert report.histogram_type is NullHistogram
 
@@ -49,23 +49,27 @@ def test_int_values_stay_int() -> None:
     assert report.count_unique_values == 3
 
 
-def test_switch_to_float_keeps_the_int_minimum() -> None:
-    values, report = inference_reference_impl(["1", "2.5"], InferenceConfig())
+@pytest.mark.parametrize(
+    "raw_values, expected_values, minimum, maximum, domain",
+    [
+        (["1", "2.5"], [1.0, 2.5], 1.0, 2.5, "1.0, 2.5"),
+        (["5", "0.5"], [5.0, 0.5], 0.5, 5.0, "0.5, 5.0"),
+    ],
+)
+def test_switch_to_float_converts_bounds(
+    raw_values: list[str | None], expected_values: list[float],
+    minimum: float, maximum: float, domain: str,
+) -> None:
+    values, report = inference_reference_impl(raw_values, InferenceConfig())
 
-    assert values == [1.0, 2.5]
+    assert values == expected_values
     assert all(isinstance(v, float) for v in values)
     assert report.value_type is float
-    assert report.min_value == 1
-    assert isinstance(report.min_value, int)
-    assert report.max_value == 2.5
-    assert report.values_domain == "1, 2.5"
-
-
-def test_switch_to_float_updates_the_minimum() -> None:
-    _, report = inference_reference_impl(["5", "0.5"], InferenceConfig())
-
-    assert report.min_value == 0.5
-    assert report.max_value == 5
+    assert report.min_value == minimum
+    assert isinstance(report.min_value, float)
+    assert report.max_value == maximum
+    assert isinstance(report.max_value, float)
+    assert report.values_domain == domain
 
 
 def test_int_string_after_the_switch_becomes_float() -> None:
@@ -91,7 +95,7 @@ def test_non_numeric_after_float_becomes_none() -> None:
 
     assert values == [1.5, 2.0, None]
     assert report.value_type is float
-    assert report.count_with_values == 3
+    assert report.count_with_values == 2
     assert report.count_without_values == 1
 
 
@@ -102,6 +106,7 @@ def test_non_numeric_while_int_becomes_none() -> None:
 
     assert result == [*range(16), None]
     assert report.value_type is int
+    assert report.count_with_values == 16
     assert report.count_without_values == 1
     assert report.count_unique_values == 16
     assert report.values_domain == "0, 15"
@@ -156,7 +161,7 @@ def test_int_and_float_spelling_count_as_one_unique_value() -> None:
 
     assert values == [1.0, 1.0, 1.0]
     assert report.count_unique_values == 1
-    assert report.values_domain == "1, 1"
+    assert report.values_domain == "1.0, 1.0"
 
 
 def test_python_number_syntax_is_accepted() -> None:
@@ -164,23 +169,76 @@ def test_python_number_syntax_is_accepted() -> None:
         ["1_000", " 3 ", "1e3"], InferenceConfig())
 
     assert values == [1000.0, 3.0, 1000.0]
-    assert report.values_domain == "3, 1000"
+    assert report.values_domain == "3.0, 1000.0"
 
 
-def test_nan_as_first_number_makes_min_and_max_nan() -> None:
-    _, report = inference_reference_impl(["nan", "1"], InferenceConfig())
+@pytest.mark.parametrize(
+    "raw_values, expected_values",
+    [
+        (["nan", "1"], [None, 1.0]),
+        (["1", "nan"], [1.0, None]),
+    ],
+)
+def test_nan_is_missing_in_numeric_output(
+    raw_values: list[str | None], expected_values: list[float | None],
+) -> None:
+    values, report = inference_reference_impl(raw_values, InferenceConfig())
 
-    assert report.min_value is not None
-    assert report.max_value is not None
-    assert math.isnan(report.min_value)
-    assert math.isnan(report.max_value)
+    assert values == expected_values
+    assert report.value_type is float
+    assert report.min_value == 1.0
+    assert isinstance(report.min_value, float)
+    assert report.max_value == 1.0
+    assert isinstance(report.max_value, float)
+    assert report.values_domain == "1.0, 1.0"
+    assert report.count_total == 2
+    assert report.count_with_values == 1
+    assert report.count_without_values == 1
+    assert report.count_unique_values == 1
 
 
-def test_later_nan_leaves_min_and_max() -> None:
-    _, report = inference_reference_impl(["1", "nan"], InferenceConfig())
+def test_nan_is_excluded_from_the_nonnumeric_numerator() -> None:
+    raw_values: list[str | None] = ["nan", "1", "x", None]
+    config = InferenceConfig(non_numeric_cutoff=0.5)
 
-    assert report.min_value == 1
-    assert report.max_value == 1
+    values, report = inference_reference_impl(raw_values, config)
+
+    assert values == [None, 1.0, None, None]
+    assert report.value_type is float
+    assert report.count_with_values == 1
+    assert report.count_without_values == 3
+    assert report.count_unique_values == 1
+
+
+def test_nan_is_excluded_from_the_nonnumeric_denominator() -> None:
+    raw_values: list[str | None] = ["nan", "1", "x", None]
+    config = InferenceConfig(non_numeric_cutoff=0.4)
+
+    values, report = inference_reference_impl(raw_values, config)
+
+    assert values == raw_values
+    assert report.value_type is str
+    assert report.count_with_values == 3
+    assert report.count_without_values == 1
+    assert report.count_unique_values == 3
+    assert report.min_value is None
+    assert report.max_value is None
+    assert report.values_domain == "1, nan, x"
+
+
+def test_only_nan_values_have_empty_numeric_bounds() -> None:
+    values, report = inference_reference_impl(
+        ["nan", " NaN ", None], InferenceConfig())
+
+    assert values == [None, None, None]
+    assert report.value_type is float
+    assert report.count_total == 3
+    assert report.count_with_values == 0
+    assert report.count_without_values == 3
+    assert report.count_unique_values == 0
+    assert report.min_value is None
+    assert report.max_value is None
+    assert report.values_domain == "None, None"
 
 
 def test_infinity_strings_are_numbers() -> None:

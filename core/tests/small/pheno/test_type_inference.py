@@ -19,7 +19,65 @@ from gpf.pheno.pheno_import import (
     merge_histogram_configs,
     merge_inference_configs,
 )
-from gpf.pheno.prepare.measure_classifier import InferenceReport
+from gpf.pheno.prepare.measure_classifier import (
+    InferenceReport,
+    force_type_inference,
+)
+
+
+@pytest.mark.parametrize(
+    "raw_values, expected_values",
+    [
+        (["nan", "1"], [None, 1.0]),
+        (["1", "nan"], [1.0, None]),
+    ],
+)
+def test_forced_float_treats_nan_as_missing(
+    raw_values: list[str | None], expected_values: list[float | None],
+) -> None:
+    config = InferenceConfig(value_type="float")
+
+    values, report = force_type_inference(raw_values, config)
+
+    assert values == expected_values
+    assert report.value_type is float
+    assert report.min_value == 1.0
+    assert isinstance(report.min_value, float)
+    assert report.max_value == 1.0
+    assert isinstance(report.max_value, float)
+    assert report.count_total == 2
+    assert report.count_with_values == 1
+    assert report.count_without_values == 1
+    assert report.count_unique_values == 2
+    assert report.values_domain == "1.0, 1.0"
+
+
+@pytest.mark.parametrize("value_type", [int, float])
+@pytest.mark.parametrize(
+    "raw_values, unique_count",
+    [
+        ([], 0),
+        ([None, None], 1),
+        (["x", "y", "x"], 2),
+        (["nan", "NaN", None, "x"], 4),
+    ],
+)
+def test_forced_numeric_without_valid_values_has_empty_bounds(
+    value_type: type, raw_values: list[str | None], unique_count: int,
+) -> None:
+    config = InferenceConfig(value_type=value_type.__name__)
+
+    values, report = force_type_inference(raw_values, config)
+
+    assert values == [None] * len(raw_values)
+    assert report.value_type is value_type
+    assert report.count_total == len(raw_values)
+    assert report.count_with_values == 0
+    assert report.count_without_values == len(raw_values)
+    assert report.count_unique_values == unique_count
+    assert report.min_value is None
+    assert report.max_value is None
+    assert report.values_domain == "None, None"
 
 
 def test_valid_config_loads() -> None:

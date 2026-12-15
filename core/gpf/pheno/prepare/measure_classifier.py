@@ -206,13 +206,17 @@ def inference_reference_impl(
 
     if non_numeric > config.non_numeric_cutoff:
         value_type = str
+        # String reports count raw values, including textual NaN.
+        none_count = values.count(None)
+        total_with_values = count_total - none_count
         min_value = None
         max_value = None
         values_domain = _str_values_domain(scan.unique_values)
         count_unique_values = len(scan.unique_values)
         transformed_values = values
     else:
-        none_count = non_numeric_count
+        none_count = count_total - scan.numeric_count
+        total_with_values = scan.numeric_count
         values_domain = f"{min_value}, {max_value}"
         count_unique_values = len(scan.unique_numeric_values)
         transformed_values = scan.numeric_values
@@ -264,6 +268,8 @@ class _ValuesScan:
             self.numeric_values = list(
                 map(convert_to_float, self.numeric_values),
             )
+            self.min_value = convert_to_float(self.min_value)
+            self.max_value = convert_to_float(self.max_value)
         return to_float
 
 
@@ -296,6 +302,9 @@ def _scan_values(values: list[str | None]) -> _ValuesScan:
             num_value = scan.switch_to_float(val)
         if num_value is None:
             scan.numeric_values.append(None)
+        elif is_nan(num_value):
+            scan.none_count += 1
+            scan.numeric_values.append(None)
         else:
             scan.add_number(num_value)
     return scan
@@ -321,7 +330,10 @@ def force_type_inference(
         transformed_values = list(map(convert_to_int, values))
     elif config.value_type == "float":
         value_type = float
-        transformed_values = list(map(convert_to_float, values))
+        transformed_values = [
+            None if is_nan(value) else value
+            for value in map(convert_to_float, values)
+        ]
     else:
         raise ValueError("Invalid value type")
 
@@ -343,8 +355,8 @@ def force_type_inference(
         non_null_values = cast(list[float | int], list(
             filter(lambda x: x is not None, unique_values),
         ))
-        min_value = min(non_null_values)
-        max_value = max(non_null_values)
+        min_value = min(non_null_values, default=None)
+        max_value = max(non_null_values, default=None)
         values_domain = f"{min_value}, {max_value}"
 
     count_without_values = len(list(
