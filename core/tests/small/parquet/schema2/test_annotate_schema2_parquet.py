@@ -2,7 +2,7 @@
 import io
 import pathlib
 import textwrap
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from contextlib import redirect_stdout
 from datetime import datetime
 from glob import glob
@@ -1718,13 +1718,24 @@ def test_reannotation_keeps_include_reference_meta_key(
     assert meta["include_reference"] == "True"
 
 
-def _delete_meta_key(study_dir: str, key: str) -> None:
+def _rewrite_meta(
+    study_dir: str,
+    edit: Callable[[list[dict[str, str]]], list[dict[str, str]]],
+) -> None:
     meta_path = ParquetLoader.load_from_dir(study_dir).layout.meta
     table = pq.read_table(meta_path)
-    rows = [row for row in table.to_pylist() if row["key"] != key]
-    assert len(rows) == table.num_rows - 1
     pq.write_table(
-        pa.Table.from_pylist(rows, schema=table.schema), meta_path)
+        pa.Table.from_pylist(edit(table.to_pylist()), schema=table.schema),
+        meta_path)
+
+
+def _delete_meta_key(study_dir: str, key: str) -> None:
+    def edit(rows: list[dict[str, str]]) -> list[dict[str, str]]:
+        kept = [row for row in rows if row["key"] != key]
+        assert len(kept) == len(rows) - 1
+        return kept
+
+    _rewrite_meta(study_dir, edit)
 
 
 def test_reannotation_without_meta_key_keeps_reference_alleles(
@@ -1743,14 +1754,10 @@ def test_reannotation_without_meta_key_keeps_reference_alleles(
 
 
 def _set_meta_value(study_dir: str, key: str, value: str) -> None:
-    meta_path = ParquetLoader.load_from_dir(study_dir).layout.meta
-    table = pq.read_table(meta_path)
-    rows = table.to_pylist()
-    for row in rows:
-        if row["key"] == key:
-            row["value"] = value
-    pq.write_table(
-        pa.Table.from_pylist(rows, schema=table.schema), meta_path)
+    _rewrite_meta(study_dir, lambda rows: [
+        {**row, "value": value} if row["key"] == key else row
+        for row in rows
+    ])
 
 
 def test_reannotation_meta_key_wins_over_reference_alleles_in_data(
