@@ -100,8 +100,8 @@
         "dot-notation": "off",
         "@typescript-eslint/dot-notation": "off",
         "@typescript-eslint/explicit-function-return-type": "warn",
-        "@typescript-eslint/no-extra-parens": ["warn", "all", { "nestedBinaryExpressions": false }],
-        "@typescript-eslint/semi": "warn",
+        "no-extra-parens": ["warn", "all", { "nestedBinaryExpressions": false }],
+        "semi": "warn",
         "indent": ["warn", 2, {"SwitchCase": 1}],
         "max-len": [
           "warn",
