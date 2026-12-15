@@ -400,8 +400,10 @@ class VariantsParquetWriter(AbstractContextManager):
         family_variants_count: list[int],
     ) -> None:
         summary_variant.summary_index = summary_index
-        summary_variant.ref_allele.update_attributes(
-                {"bucket_index": self.bucket_index})
+        summary_variant.ref_allele.update_attributes({
+                "bucket_index": self.bucket_index,
+                "seen_as_denovo": seen_as_denovo[0],
+            })
         summary_variant.update_attributes({
                 "seen_in_status": seen_in_status[1:],
                 "seen_as_denovo": seen_as_denovo[1:],
@@ -428,10 +430,14 @@ class VariantsParquetWriter(AbstractContextManager):
                     "sj_index": sj_index,
                 }
                 summary_allele.update_attributes(extra_atts)
+        # A de novo reference allele has family rows, so it needs a
+        # summary row too, also with include_reference off.
+        include_reference = self.include_reference or \
+            summary_variant.ref_allele.get_attribute("seen_as_denovo") is True
         summary_blobs_json = self.blob_serializer.serialize_summary(
-            summary_variant, include_reference=self.include_reference)
+            summary_variant, include_reference=include_reference)
         stored_alleles = (
-            summary_variant.alleles if self.include_reference
+            summary_variant.alleles if include_reference
             else summary_variant.alt_alleles
         )
 

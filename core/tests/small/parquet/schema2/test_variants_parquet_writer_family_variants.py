@@ -4,6 +4,7 @@ import pathlib
 from itertools import starmap
 from typing import Any
 
+import pyarrow.parquet as pq
 import pytest
 import pytest_mock
 from gain.genomic_resources.reference_genome import ReferenceGenome
@@ -385,6 +386,45 @@ def test_denovo_allele_goes_to_denovo_bin(
     writer.close()
 
     assert (tmp_path / "out" / "family" / "frequency_bin=0").exists()
+
+
+def _summary_rows(out_path: pathlib.Path) -> list[dict[str, Any]]:
+    table = pq.ParquetDataset(
+        str(out_path / "summary"), partitioning="hive").read()
+    return table.select(
+        ["allele_index", "summary_variant_data"]).to_pylist()
+
+
+def test_summary_without_denovo_reference_has_no_reference_row(
+    full_variants: list[FullVariant],
+    tmp_path: pathlib.Path,
+) -> None:
+    writer = _writer(tmp_path)
+
+    writer.write(full_variants[DENOVO_FIRST_FAMILY])
+    writer.close()
+
+    rows = _summary_rows(tmp_path / "out")
+    assert [row["allele_index"] for row in rows] == [1]
+
+
+def test_summary_with_denovo_reference_stores_reference_row(
+    full_variants: list[FullVariant],
+    tmp_path: pathlib.Path,
+) -> None:
+    writer = _writer(tmp_path)
+
+    writer.write(full_variants[DENOVO_REFERENCE])
+    writer.close()
+
+    rows = _summary_rows(tmp_path / "out")
+    reference_rows = [row for row in rows if row["allele_index"] == 0]
+    assert len(reference_rows) == 1
+    blob = json.loads(reference_rows[0]["summary_variant_data"])
+    reference_records = [
+        record for record in blob if record["allele_index"] == 0]
+    assert len(reference_records) == 1
+    assert reference_records[0]["seen_as_denovo"] is True
 
 
 def _family_variant_with_read_counts(variant: FullVariant) -> FamilyVariant:
