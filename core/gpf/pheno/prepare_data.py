@@ -272,18 +272,22 @@ class PreparePhenoBrowserBase:
         df: pd.DataFrame, measure: Measure,
     ) -> dict[str, Any]:
         """Build a categorical value distribution fiugre."""
-        drawn = draw_categorical_violin_distribution(
-            df.dropna(), measure.measure_id,
-        )
+        fig, ax = plt.subplots()
+        try:
+            drawn = draw_categorical_violin_distribution(
+                df.dropna(), measure.measure_id, ax=ax,
+            )
 
-        res = {}
-        if drawn:
-            (
-                res["figure_distribution_small"],
-                res["figure_distribution"],
-            ) = cls.save_fig(pheno_id, images_dir, measure, "distribution")
+            res = {}
+            if drawn:
+                (
+                    res["figure_distribution_small"],
+                    res["figure_distribution"],
+                ) = cls.save_fig(pheno_id, images_dir, measure, "distribution")
 
-        return res
+            return res
+        finally:
+            plt.close(fig)
 
     @classmethod
     def build_values_ordinal_distribution(
@@ -291,18 +295,22 @@ class PreparePhenoBrowserBase:
         df: pd.DataFrame, measure: Measure,
     ) -> dict[str, Any]:
         """Build an ordinal value distribution figure."""
-        drawn = draw_ordinal_violin_distribution(
-            df.dropna(), measure.measure_id,
-        )
+        fig, ax = plt.subplots()
+        try:
+            drawn = draw_ordinal_violin_distribution(
+                df.dropna(), measure.measure_id, ax=ax,
+            )
 
-        res = {}
-        if drawn:
-            (
-                res["figure_distribution_small"],
-                res["figure_distribution"],
-            ) = cls.save_fig(pheno_id, images_dir, measure, "distribution")
+            res = {}
+            if drawn:
+                (
+                    res["figure_distribution_small"],
+                    res["figure_distribution"],
+                ) = cls.save_fig(pheno_id, images_dir, measure, "distribution")
 
-        return res
+            return res
+        finally:
+            plt.close(fig)
 
     def _get_measure_by_name(
         self, measure_name: str, instrument_name: str,
