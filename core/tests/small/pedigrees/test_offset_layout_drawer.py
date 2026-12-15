@@ -1,6 +1,5 @@
 # pylint: disable=C0114,C0116,W0212
 from collections.abc import Iterator
-from typing import cast
 
 import matplotlib.pyplot as plt
 import pytest
@@ -53,13 +52,11 @@ def test_draw_without_arguments_makes_a_pyplot_figure_with_one_axes() -> None:
 
 
 def _family_table(figure: Figure) -> Table:
-    # draw stores the family table as the "table" attribute of its axes.
-    return cast(Table, figure.axes[1].table)
+    return figure.axes[1].tables[0]
 
 
 def _table_rows(figure: Figure) -> list[list[str]]:
-    # Read the table that draw drew on the family axes of a pyplot figure.
-    cells = figure.axes[1].tables[0].get_celld()
+    cells = _family_table(figure).get_celld()
     row_count = 1 + max(row for row, _ in cells)
     return [
         [cells[row, col].get_text().get_text() for col in range(10)]
@@ -164,6 +161,14 @@ def test_family_table_lists_the_members_in_position_order() -> None:
     ]
 
 
+def test_family_axes_keep_a_callable_table_method() -> None:
+    drawer = OffsetLayoutDrawer(_trio_layouts(), show_family=True)
+
+    figure = drawer.draw()
+
+    assert callable(figure.axes[1].table)
+
+
 def test_family_table_lists_the_members_layout_by_layout() -> None:
     first = Family.from_persons([
         _person("m1", 2, role="mom"),
@@ -236,29 +241,30 @@ def test_second_draw_adds_axes_over_the_old_axes() -> None:
     assert [text.get_text() for text in figure.texts] == ["A", "B"]
 
 
-def test_family_table_of_an_unmanaged_figure_goes_to_a_new_pyplot_figure(
-) -> None:
+def test_family_table_stays_on_the_given_unmanaged_figure() -> None:
     drawer = OffsetLayoutDrawer(_trio_layouts(), show_family=True)
     given = Figure()
 
     figure = drawer.draw(figure=given)
 
-    assert [len(axes.tables) for axes in figure.axes] == [0, 0]
-    assert len(plt.get_fignums()) == 1
-    pyplot_axes = plt.gcf().axes
-    assert len(pyplot_axes) == 1
-    assert list(pyplot_axes[0].tables) == [_family_table(figure)]
+    assert figure is given
+    assert [len(axes.tables) for axes in figure.axes] == [0, 1]
+    assert plt.get_fignums() == []
 
 
-def test_family_table_goes_to_the_current_pyplot_figure() -> None:
+def test_family_table_stays_on_the_given_noncurrent_pyplot_figure() -> None:
     first = plt.figure()
     current = plt.figure()
+    current_axes = current.add_subplot()
     drawer = OffsetLayoutDrawer(_trio_layouts(), show_family=True)
 
     drawer.draw(figure=first)
 
-    assert [len(axes.tables) for axes in first.axes] == [0, 0]
-    assert [len(axes.tables) for axes in current.axes] == [1]
+    assert [len(axes.tables) for axes in first.axes] == [0, 1]
+    assert current.axes == [current_axes]
+    assert len(current_axes.tables) == 0
+    assert plt.get_fignums() == [first.number, current.number]
+    assert plt.gcf() is current
 
 
 def test_draw_leaves_the_given_layouts_unchanged() -> None:
