@@ -10,11 +10,14 @@ from gain.genomic_resources.reference_genome import ReferenceGenome
 from gain.genomic_resources.testing import setup_pedigree, setup_vcf
 
 from gpf.parquet.partition_descriptor import PartitionDescriptor
+from gpf.parquet.schema2.serializers import JsonVariantsDataSerializer
 from gpf.parquet.schema2.variants_parquet_writer import (
     ContinuousParquetFileWriter,
     VariantsParquetWriter,
 )
 from gpf.pedigrees.loader import FamiliesLoader
+from gpf.query_variants.base_query_variants import QueryVariantsBase
+from gpf.query_variants.query_runners import QueryRunner
 from gpf.variants.family_variant import FamilyAllele, FamilyVariant
 from gpf.variants.variant import SummaryVariant
 from gpf.variants_loaders.raw.loader import FullVariant
@@ -382,3 +385,105 @@ def test_denovo_allele_goes_to_denovo_bin(
     writer.close()
 
     assert (tmp_path / "out" / "family" / "frequency_bin=0").exists()
+
+
+def _family_variant_with_read_counts(variant: FullVariant) -> FamilyVariant:
+    fv = _family_variant(variant, "f2")
+    fv.family_alleles[0].update_attributes({"read_counts": "ref counts"})
+    fv.family_alleles[1].update_attributes({"read_counts": "alt counts"})
+    return fv
+
+
+def test_serialize_family_with_include_reference_stores_reference(
+    full_variants: list[FullVariant],
+) -> None:
+    fv = _family_variant_with_read_counts(
+        full_variants[ALL_REF_AND_INHERITED])
+
+    blob = JsonVariantsDataSerializer().serialize_family(
+        fv, include_reference=True)
+
+    record = json.loads(blob)
+    assert record["family_reference_attributes"] == {
+        "read_counts": "ref counts",
+    }
+    assert record["family_variant_attributes"] == [{
+        "read_counts": "alt counts",
+    }]
+
+
+def test_serialize_family_by_default_stores_no_reference(
+    full_variants: list[FullVariant],
+) -> None:
+    fv = _family_variant_with_read_counts(
+        full_variants[ALL_REF_AND_INHERITED])
+
+    blob = JsonVariantsDataSerializer().serialize_family(fv)
+
+    record = json.loads(blob)
+    assert "family_reference_attributes" not in record
+    assert record["family_variant_attributes"] == [{
+        "read_counts": "alt counts",
+    }]
+
+
+class _BlobQueryVariants(QueryVariantsBase):
+    """Decode blobs only. The query runners are not needed."""
+
+    def build_summary_variants_query_runner(
+        self, **kwargs: Any,
+    ) -> QueryRunner | None:
+        raise NotImplementedError
+
+    def build_family_variants_query_runner(
+        self, **kwargs: Any,
+    ) -> QueryRunner | None:
+        raise NotImplementedError
+
+
+def _round_trip(
+    variant: FullVariant,
+    pedigree_path: pathlib.Path,
+    *,
+    include_reference: bool,
+) -> FamilyVariant:
+    fv = _family_variant_with_read_counts(variant)
+    serializer = JsonVariantsDataSerializer()
+    sv_blob = serializer.serialize_summary(
+        variant.summary_variant, include_reference=include_reference)
+    fv_blob = serializer.serialize_family(
+        fv, include_reference=include_reference)
+    families = FamiliesLoader.load_pedigree_file(str(pedigree_path))
+
+    result = _BlobQueryVariants(families).deserialize_family_variant(
+        sv_blob, fv_blob)
+    assert result is not None
+    return result
+
+
+def test_deserialize_family_record_without_reference_attributes(
+    full_variants: list[FullVariant],
+    full_variants_paths: tuple[pathlib.Path, pathlib.Path],
+) -> None:
+    result = _round_trip(
+        full_variants[ALL_REF_AND_INHERITED], full_variants_paths[0],
+        include_reference=False)
+
+    assert [
+        fa.get_attribute("read_counts") for fa in result.family_alt_alleles
+    ] == ["alt counts"]
+    assert result.family_alleles[0].family_attributes == {}
+
+
+def test_deserialize_family_record_with_reference_attributes(
+    full_variants: list[FullVariant],
+    full_variants_paths: tuple[pathlib.Path, pathlib.Path],
+) -> None:
+    result = _round_trip(
+        full_variants[ALL_REF_AND_INHERITED], full_variants_paths[0],
+        include_reference=True)
+
+    assert result.ref_allele.get_attribute("read_counts") == "ref counts"
+    assert [
+        fa.get_attribute("read_counts") for fa in result.family_alt_alleles
+    ] == ["alt counts"]

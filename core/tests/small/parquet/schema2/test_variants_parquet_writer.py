@@ -132,14 +132,21 @@ def test_reference_writer_uses_supplied_family_serializer(
 ) -> None:
     serialize_family = blob_serializer.serialize_family
     marker = b" "
-    mocker.patch.object(
+    patched = mocker.patch.object(
         blob_serializer, "serialize_family",
-        side_effect=lambda variant: marker + serialize_family(variant),
+        side_effect=lambda variant, *, include_reference=False:
+            marker + serialize_family(
+                variant, include_reference=include_reference),
     )
     variant = next(iter(VariantsLoaderSource(study_1_loader).fetch()))
 
     writer_with_explicit_serializer.write(variant)
     writer_with_explicit_serializer.close()
+
+    assert patched.call_args_list
+    assert all(
+        call.kwargs == {"include_reference": True}
+        for call in patched.call_args_list)
 
     saved = pq.read_table(
         tmp_path / "family", columns=["family_variant_data"])

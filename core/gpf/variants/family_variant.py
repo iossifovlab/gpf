@@ -885,12 +885,15 @@ class FamilyVariant(SummaryVariant):
             self._zygosity_in_sexes = zygosity
         return self._zygosity_in_sexes
 
-    # Keep the family record signature because it serializes genotype data.
-    # Only summary allele records use the include_reference option.
+    # The family record returns a dict, not a list of allele records like
+    # SummaryVariant.to_record. With include_reference, the record also
+    # holds the family attributes of the reference family allele.
     # pylint: disable-next=arguments-differ
-    def to_record(self) -> dict[str, Any]:  # type: ignore
+    def to_record(  # type: ignore
+        self, *, include_reference: bool = False,
+    ) -> dict[str, Any]:
         assert self.gt is not None
-        return {
+        record = {
             "family_id": self.family_id,
             "summary_index": self.summary_index,
             "family_index": self.family_index,
@@ -901,3 +904,7 @@ class FamilyVariant(SummaryVariant):
                 allele.family_attributes for allele in self.family_alt_alleles
             ],
         }
+        if include_reference:
+            record["family_reference_attributes"] = \
+                self.family_alleles[0].family_attributes
+        return record
