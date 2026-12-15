@@ -112,20 +112,14 @@ def _model_bind_mount(
     # Both names are real directories. The mount shares the source inode.
     # Python 3.14 `Path.lstat()` calls `os.lstat`, not `os.stat`, so
     # patch both functions with the same mapping.
-    stat = os.stat
-    lstat = os.lstat
+    def mounted(real_stat):
+        def mounted_stat(path, *args, **kwargs):
+            return real_stat(source if path in (mount, str(mount)) else path,
+                             *args, **kwargs)
+        return mounted_stat
 
-    def mounted(path):
-        return source if path in (mount, str(mount)) else path
-
-    def mounted_stat(path, *args, **kwargs):
-        return stat(mounted(path), *args, **kwargs)
-
-    def mounted_lstat(path, *args, **kwargs):
-        return lstat(mounted(path), *args, **kwargs)
-
-    monkeypatch.setattr(os, "stat", mounted_stat)
-    monkeypatch.setattr(os, "lstat", mounted_lstat)
+    monkeypatch.setattr(os, "stat", mounted(os.stat))
+    monkeypatch.setattr(os, "lstat", mounted(os.lstat))
 
 
 def test_output_mount_with_same_directory_identity_is_rejected(
