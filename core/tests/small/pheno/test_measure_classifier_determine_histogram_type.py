@@ -13,6 +13,7 @@ from gpf.pheno.common import InferenceConfig, RankRange
 from gpf.pheno.prepare.measure_classifier import (
     InferenceReport,
     determine_histogram_type,
+    inference_reference_impl,
 )
 
 
@@ -66,6 +67,28 @@ def test_below_min_individuals_gives_null() -> None:
     result = determine_histogram_type(_report(count_unique_values=50), config)
 
     assert result is NullHistogram
+
+
+@pytest.mark.parametrize("value_type", [None, "int", "float"])
+@pytest.mark.parametrize(
+    "min_individuals, expected",
+    [(2, CategoricalHistogram), (3, NullHistogram)],
+)
+def test_min_individuals_counts_only_converted_numbers(
+    value_type: str | None,
+    min_individuals: int,
+    expected: type[Histogram],
+) -> None:
+    config = InferenceConfig(
+        value_type=value_type, min_individuals=min_individuals,
+        non_numeric_cutoff=0.5,
+    )
+
+    _, report = inference_reference_impl(["1", "x", "2", None], config)
+    result = determine_histogram_type(report, config)
+
+    assert report.count_with_values == 2
+    assert result is expected
 
 
 def test_at_min_individuals_is_not_null() -> None:

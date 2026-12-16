@@ -34,6 +34,7 @@ from gpf.pheno.pheno_import import (
     generate_phenotype_data_config,
     import_pheno_data,
 )
+from gpf.pheno.prepare.measure_classifier import inference_reference_impl
 
 ALL_MEASURES = {
     "instr1.m1",
@@ -234,6 +235,33 @@ def test_import_uses_inference_config_dict(
 
     assert set(read_study(work_dir / "test.db").measures) == \
         ALL_MEASURES - {"instr1.m3"}
+
+
+@pytest.mark.parametrize("value_type", [None, "int", "float"])
+def test_import_stores_the_count_of_converted_numbers(
+    input_dir: Path, tmp_path: Path, value_type: str | None,
+) -> None:
+    work_dir = tmp_path / "work"
+    inference_config = InferenceConfig(
+        value_type=value_type, non_numeric_cutoff=0.5,
+    )
+    config = build_config(
+        input_dir, work_dir,
+        inference_config={"instr1.m2": inference_config},
+    )
+
+    import_pheno_data(config)
+
+    study = read_study(work_dir / "test.db")
+    try:
+        measures = study.db.get_measures_df().set_index("measure_id")
+        individuals = measures.loc["instr1.m2", "individuals"]
+        _, report = inference_reference_impl(
+            ["8", "1", "0", "4", None, "asdf"], inference_config)
+        assert individuals == 4
+        assert individuals == report.count_with_values
+    finally:
+        study.close()
 
 
 def test_import_adds_pheno_common_entries_to_inference_config_dict(

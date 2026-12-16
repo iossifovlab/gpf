@@ -130,6 +130,9 @@ def test_classify_all_none() -> None:
     assert new_values == [
         None, None, None, None,
     ]
+    assert report.count_total == 4
+    assert report.count_with_values == 0
+    assert report.count_without_values == 4
 
 
 @pytest.mark.parametrize(
