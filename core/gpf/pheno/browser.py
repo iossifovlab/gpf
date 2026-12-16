@@ -607,7 +607,7 @@ class PhenoBrowser:
             return False
         query = to_duckdb_transpile(select("COUNT(*)").from_(
             self.instrument_descriptions,
-        ).where("description IS NOT NULL"))
+        ).where("description IS NOT NULL AND description <> ''"))
         with self.connection.cursor() as cursor:
             row = cursor.execute(query).fetchone()
             if row is None:
@@ -621,7 +621,7 @@ class PhenoBrowser:
             return False
         query = to_duckdb_transpile(select("COUNT(*)").from_(
             self.measure_descriptions,
-        ).where("description IS NOT NULL"))
+        ).where("description IS NOT NULL AND description <> ''"))
         with self.connection.cursor() as cursor:
             row = cursor.execute(query).fetchone()
             if row is None:

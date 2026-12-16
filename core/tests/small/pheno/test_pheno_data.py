@@ -18,6 +18,7 @@ from gpf.pheno.pheno_data import (
     get_pheno_browser_images_dir,
     get_pheno_db_dir,
 )
+from gpf.pheno.registry import PhenoRegistry
 from gpf.variants.attributes import Role
 
 
@@ -478,6 +479,18 @@ def test_study_get_measures_info(
             "nviq": "nonverbal iq",
         },
     }
+
+
+@pytest.mark.parametrize("pheno_id", ["fake2", "fake_subgroup"])
+def test_measures_info_without_descriptions(
+    fake_pheno_db: PhenoRegistry,
+    pheno_id: str,
+) -> None:
+    pheno_data = fake_pheno_db.get_phenotype_data(pheno_id)
+
+    info = pheno_data.get_measures_info()
+
+    assert info["has_descriptions"] is False
 
 
 def test_study_search_measures(

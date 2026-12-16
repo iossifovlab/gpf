@@ -17,7 +17,6 @@ def _measure(index: int, **extra: Any) -> dict[str, Any]:
         "instrument_name": "t",
         "measure_name": f"measure{index}",
         "measure_type": MeasureType.other.value,
-        "description": None,
     }
     measure.update(extra)
     return measure
@@ -47,6 +46,7 @@ def test_new_browser_without_measures_has_no_descriptions(
 ) -> None:
     assert not browser.is_legacy
     assert browser.has_instrument_descriptions is False
+    assert browser.has_measure_descriptions is False
 
 
 def test_real_description_counts(browser: PhenoBrowser) -> None:
@@ -61,35 +61,69 @@ def test_only_null_descriptions_do_not_count(browser: PhenoBrowser) -> None:
     assert browser.has_instrument_descriptions is False
 
 
-def test_missing_instrument_description_key_counts_as_description(
+@pytest.mark.parametrize("property_name", [
+    "has_instrument_descriptions", "has_measure_descriptions",
+])
+def test_missing_description_keys_do_not_count(
     browser: PhenoBrowser,
+    property_name: str,
 ) -> None:
-    # Odd behavior kept: save stores "" for a missing key, and "" counts.
     browser.save(_measure(1))
 
-    assert browser.has_instrument_descriptions is True
+    assert getattr(browser, property_name) is False
 
 
-def test_empty_string_counts_and_null_does_not(
+@pytest.mark.parametrize("description, expected", [
+    (None, False),
+    ("", False),
+    ("real", True),
+    (" \t", True),
+])
+def test_only_nonempty_descriptions_count(
+    browser: PhenoBrowser,
+    description: str | None,
+    expected: bool,
+) -> None:
+    browser.save(_measure(
+        1, instrument_description=description, description=description,
+    ))
+
+    assert browser.has_instrument_descriptions is expected
+    assert browser.has_measure_descriptions is expected
+
+
+def test_real_descriptions_count_among_empty_descriptions(
     browser: PhenoBrowser,
 ) -> None:
-    browser.connection.execute(
-        "INSERT INTO instrument_descriptions VALUES ('x', NULL)")
-    assert browser.has_instrument_descriptions is False
+    browser.save(_measure(1, instrument_description="", description=""))
+    browser.save(_measure(
+        2, instrument_name="other", instrument_description="real",
+        description="real",
+    ))
 
-    browser.connection.execute(
-        "INSERT INTO instrument_descriptions VALUES ('y', '')")
     assert browser.has_instrument_descriptions is True
+    assert browser.has_measure_descriptions is True
 
 
-def test_read_only_browser_gives_the_same_answer(browser_path: str) -> None:
+@pytest.mark.parametrize("description, expected", [
+    ("", False),
+    ("real", True),
+])
+def test_read_only_browser_gives_the_same_answer(
+    browser_path: str,
+    description: str,
+    expected: bool,
+) -> None:
     writer = PhenoBrowser(browser_path, read_only=False)
-    writer.save(_measure(1, instrument_description="real"))
+    writer.save(_measure(
+        1, instrument_description=description, description=description,
+    ))
     writer.close()
 
     reader = PhenoBrowser(browser_path)
     try:
-        assert reader.has_instrument_descriptions is True
+        assert reader.has_instrument_descriptions is expected
+        assert reader.has_measure_descriptions is expected
     finally:
         reader.close()
 
@@ -102,6 +136,7 @@ def test_legacy_browser_has_no_descriptions(browser_path: str) -> None:
     try:
         assert browser.is_legacy
         assert browser.has_instrument_descriptions is False
+        assert browser.has_measure_descriptions is False
     finally:
         browser.close()
 
@@ -120,6 +155,7 @@ def test_legacy_browser_ignores_instrument_description_data(
     try:
         assert browser.is_legacy
         assert browser.has_instrument_descriptions is False
+        assert browser.has_measure_descriptions is False
     finally:
         browser.close()
 
