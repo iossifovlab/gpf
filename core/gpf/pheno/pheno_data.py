@@ -13,7 +13,6 @@ from itertools import chain
 from pathlib import Path
 from typing import Any, cast
 
-import duckdb
 import pandas as pd
 from box import Box
 from gain.genomic_resources.histogram import (
@@ -43,6 +42,7 @@ from gpf.pheno.browser import PhenoBrowser
 from gpf.pheno.common import IMPORT_METADATA_TABLE, ImportManifest, MeasureType
 from gpf.pheno.db import PhenoDb
 from gpf.studies.study import CommonStudyMixin
+from gpf.utils.duckdb_connect import duckdb_connect
 from gpf.variants.attributes import Role, Sex, Status
 
 logger = logging.getLogger(__name__)
@@ -339,7 +339,7 @@ class PhenotypeData(CommonStudyMixin, ABC):
                 logger.warning(
                     "Browser DB file not found.",
                 )
-            conn = duckdb.connect(browser_dbfile, read_only=False)
+            conn = duckdb_connect(browser_dbfile, read_only=False)
             conn.checkpoint()
             PhenoBrowser.create_browser_tables(conn)
             conn.close()

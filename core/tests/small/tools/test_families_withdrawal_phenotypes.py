@@ -4,7 +4,6 @@ import pathlib
 import textwrap
 from typing import cast
 
-import duckdb
 import pytest
 from gain.genomic_resources.testing import setup_pedigree
 
@@ -17,6 +16,7 @@ from gpf.tools.families_withdrawal_phenotypes import (
     _remove_from_pheno_leaf,
     main,
 )
+from gpf.utils.duckdb_connect import duckdb_connect
 
 
 @pytest.fixture
@@ -62,7 +62,9 @@ def pheno_study(tmp_path: pathlib.Path) -> PhenotypeStudy:
 
 
 def _count(dbfile: str, sql: str) -> int:
-    conn = duckdb.connect(dbfile, read_only=True)
+    # The study of the test holds a connection of `duckdb_connect` to
+    # the file. DuckDB refuses a second one with another configuration.
+    conn = duckdb_connect(dbfile, read_only=True)
     count = conn.execute(sql).fetchone()[0]  # type: ignore[index]
     conn.close()
     return count

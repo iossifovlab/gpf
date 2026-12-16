@@ -1,22 +1,23 @@
 # pylint: disable=W0621,C0114,C0116
-"""Phenotype databases that DuckDB 1.x wrote, read on DuckDB 2.
+"""Phenotype databases that DuckDB 1.x wrote.
 
 The deployed instances hold phenotype databases that DuckDB 1.x
-wrote. gpf reads them on DuckDB 2 with no conversion.
+wrote. gpf reads them on DuckDB 1.5 and on DuckDB 2 with no conversion.
 """
 from collections.abc import Iterator
 from pathlib import Path
 
-import duckdb
 import pytest
 
 from gpf.pheno.db import PhenoDb
+from tests.duckdb_storage_version import (
+    DUCKDB_1_STORAGE_VERSION,
+    storage_version,
+)
 
 FAKE_DB = (
     Path(__file__).parent / "fixtures" / "fake_phenoDB" / "fake" / "fake.db"
 )
-
-DUCKDB_1_STORAGE_VERSION = "v1.0.0+"
 
 
 @pytest.fixture(scope="module")
@@ -27,14 +28,7 @@ def db() -> Iterator[PhenoDb]:
 
 
 def test_the_fixture_has_the_duckdb_1_storage_version() -> None:
-    with duckdb.connect(str(FAKE_DB), read_only=True) as connection:
-        row = connection.execute(
-            "SELECT tags['storage_version'] FROM duckdb_databases() "
-            "WHERE path = ?",
-            [str(FAKE_DB)],
-        ).fetchone()
-
-    assert row == (DUCKDB_1_STORAGE_VERSION,)
+    assert storage_version(FAKE_DB) == DUCKDB_1_STORAGE_VERSION
 
 
 def test_pheno_db_reads_the_measures_in_their_table_order(

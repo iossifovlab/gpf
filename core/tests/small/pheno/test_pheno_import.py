@@ -18,7 +18,7 @@ from gpf.pheno.common import (
     MeasureDescriptionsConfig,
     PhenoImportConfig,
 )
-from gpf.pheno.pheno_data import PhenotypeStudy
+from gpf.pheno.pheno_data import PhenotypeData, PhenotypeStudy
 from gpf.pheno.pheno_import import (
     ImportInstrument,
     ImportManifest,
@@ -26,6 +26,10 @@ from gpf.pheno.pheno_import import (
     import_pheno_data,
     load_measure_descriptions,
     main,
+)
+from tests.duckdb_storage_version import (
+    DUCKDB_1_STORAGE_VERSION,
+    storage_version,
 )
 
 
@@ -370,6 +374,46 @@ def test_destination_storage_dir_option(
     assert storage_dir.exists()
     assert (storage_dir / "test" / "test.yaml").exists()
     assert (storage_dir / "test" / "test.db").exists()
+
+
+def _import_test_study(
+    import_data_fixture: tuple[Path, Path, Path, Path],
+    storage_dir: Path,
+) -> Path:
+    ped_path, instruments_dir, out_dir, _ = import_data_fixture
+    import_pheno_data(PhenoImportConfig(
+        id="test",
+        input_dir=str(instruments_dir.parent),
+        work_dir=str(out_dir),
+        instrument_files=[str(instruments_dir)],
+        pedigree=str(ped_path),
+        person_column="person_id",
+        destination=DestinationConfig(storage_dir=str(storage_dir)),
+    ))
+    return storage_dir / "test" / "test.db"
+
+
+def test_import_writes_the_pheno_db_with_duckdb_1_storage(
+    import_data_fixture: tuple[Path, Path, Path, Path],
+    tmp_path: Path,
+) -> None:
+    dbfile = _import_test_study(import_data_fixture, tmp_path / "storage")
+
+    assert storage_version(dbfile) == DUCKDB_1_STORAGE_VERSION
+
+
+def test_import_writes_the_browser_db_with_duckdb_1_storage(
+    import_data_fixture: tuple[Path, Path, Path, Path],
+    tmp_path: Path,
+) -> None:
+    dbfile = _import_test_study(import_data_fixture, tmp_path / "storage")
+    study = PhenotypeStudy("test", str(dbfile), cache_path=tmp_path)
+    (tmp_path / "test").mkdir()
+
+    PhenotypeData.create_browser(study, read_only=False).close()
+
+    assert storage_version(tmp_path / "test" / "test_browser.db") == \
+        DUCKDB_1_STORAGE_VERSION
 
 
 def test_import_generates_necessary_pedigree_columns(

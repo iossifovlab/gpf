@@ -18,7 +18,6 @@ import shutil
 import sys
 from pathlib import Path
 
-import duckdb
 from gain.utils.verbosity_configuration import VerbosityConfiguration
 
 from gpf.gpf_instance.gpf_instance import GPFInstance
@@ -30,6 +29,7 @@ from gpf.tools.families_withdrawal_common import (
     require_study_kind,
     resolve_family_ids,
 )
+from gpf.utils.duckdb_connect import duckdb_connect
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +91,7 @@ def _remove_from_pheno_leaf(
         bak = backup_path(Path(dbfile), stamp)
         shutil.copy2(dbfile, bak)
         logger.info("[%s] original DB backed up as %s", study.pheno_id, bak)
-    conn = duckdb.connect(dbfile, read_only=False)
+    conn = duckdb_connect(dbfile, read_only=False)
     try:
         person_ids = [
             row[0]

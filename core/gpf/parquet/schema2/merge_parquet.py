@@ -10,6 +10,7 @@ from fsspec.core import url_to_fs
 from gain.utils import fs_utils
 
 from gpf.parquet.partition_descriptor import PartitionDescriptor
+from gpf.utils.duckdb_connect import duckdb_connect
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +53,7 @@ def merge_parquets(
     assert len(in_files) > 0
 
     try:
-        with duckdb.connect() as con:
+        with duckdb_connect() as con:
             con.execute("SET memory_limit = '4G';")
             con.execute("SET threads = 1;")
             con.execute(f"SET temp_directory = '{out_file}.tmp';")
