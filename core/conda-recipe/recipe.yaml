@@ -58,7 +58,7 @@ requirements:
     - pysam >=0.23
     - python-box >=7.1
     # python-duckdb is the conda-forge name of PyPI's `duckdb`.
-    - python-duckdb >=2
+    - python-duckdb >=1.5,<3
     - pyyaml >=6
     - s3fs >=2026.2
     - scikit-learn >=1.5
