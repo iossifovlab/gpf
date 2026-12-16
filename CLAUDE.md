@@ -668,7 +668,8 @@ repository.
 ## Key Dependencies
 
 - **Python >=3.12** (images run 3.13), Django 5.2, DRF 3.16
-- **DuckDB 1.5** — primary embedded storage
+- **DuckDB 2** — primary embedded storage; reads and writes
+  the database files that DuckDB 1.x wrote
 - **pandas 3.1**, **numpy 2.2**, **pyarrow >=18** — data
   analysis
 - **pysam 0.23** — SAM/BAM file handling

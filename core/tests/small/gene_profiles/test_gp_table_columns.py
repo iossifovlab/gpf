@@ -237,7 +237,7 @@ def test_duplicate_names_fail_the_table_creation(
 
     with pytest.raises(
         duckdb.CatalogException,
-        match="Column with name x_rank already exists!",
+        match='Column with name "x_rank" already exists!',
     ):
         GeneProfileDBWriter(config, str(tmp_path / "gpdb"))
 

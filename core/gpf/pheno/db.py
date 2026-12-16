@@ -194,6 +194,10 @@ class PhenoDb:  # pylint: disable=too-many-instance-attributes
         if measure_type is not None:
             query = query.where(columns[3].eq(measure_type.value))
 
+        # A join gives no row order: keep the order of the measure table.
+        query = query.order_by(
+            column("rowid", measure_table.alias_or_name))
+
         with self.connection.cursor() as cursor:
             df = cursor.execute(to_duckdb_transpile(query)).df()
 

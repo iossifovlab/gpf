@@ -177,8 +177,8 @@ def test_data_get_instrument_measures(
     fake_phenotype_data: PhenotypeStudy,
 ) -> None:
     assert fake_phenotype_data.get_instrument_measures("i1") == [
-        "i1.m1", "i1.m2", "i1.m9", "i1.age", "i1.iq", "i1.m3", "i1.m4",
-        "i1.m5", "i1.m6", "i1.m7", "i1.m8", "i1.m10",
+        "i1.age", "i1.iq", "i1.m1", "i1.m2", "i1.m3", "i1.m4",
+        "i1.m5", "i1.m6", "i1.m7", "i1.m8", "i1.m9", "i1.m10",
     ]
 
 
