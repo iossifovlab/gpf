@@ -1032,7 +1032,8 @@ class DaeTransmittedLoader(VariantsGenotypesLoader):
         )
         ref_allele_prcnt = 0.0
         if parents_called > 0:
-            ref_allele_prcnt = ref_allele_count / 2.0 / parents_called
+            ref_allele_prcnt = \
+                100.0 * ref_allele_count / (2.0 * parents_called)
         ref = {
             "chrom": rec["chrom"],
             "position": rec["position"],
