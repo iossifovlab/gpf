@@ -86,8 +86,9 @@ def zulipAlert(String status, String emoji) {
 }
 
 pipeline {
-    // builder = general build agents; deploy targets (dory) don't
-    // carry it — this pipeline wipes and redeploys dory downstream.
+    // builder = general build agents. dory carries the label too, so
+    // this pipeline can run on dory, which it also wipes and redeploys
+    // downstream (gpf#1660).
     agent { label 'builder' }
 
     options {

@@ -211,6 +211,51 @@ def publishReports(String name) {
     )
 }
 
+// Runs the pytest suite of one project again on DuckDB 2 (gpf#1660).
+// gpf supports DuckDB 1.5 and DuckDB 2. uv.lock pins DuckDB 1.5, so the
+// stages core and web_api test DuckDB 1.5. This step builds the CI image
+// of the project under its own tag, installs duckdb>=2,<3 over the lock
+// in the container and runs the tests. It runs no linter and builds no
+// wheel. The console log shows the DuckDB version of the run.
+// The PyPI wheels of DuckDB 2 need a CPU with AVX2: the pipeline agent
+// is not dory for that reason.
+def runOnDuckdb2(Map args) {
+    String name           = args.name
+    String tests          = args.tests
+    String pytestArgs     = args.pytestArgs ?: ''
+    String dockerRunExtra = args.dockerRunExtra ?: ''
+    String imageTag       =
+        "gpf-${name.replace('_', '-')}-duckdb2-ci:${env.CI_TAG}"
+    String reports        = "reports/duckdb_2/${name}"
+
+    sh label: "Build ${name} image for DuckDB 2", script: """
+        docker build -f ${name}/Dockerfile \\
+            --build-arg PYTHON_IMAGE=${env.PYTHON_IMAGE} \\
+            -t ${imageTag} .
+    """
+
+    sh label: "Run ${name} tests on DuckDB 2", script: """
+        mkdir -p ${reports}
+        docker run --rm \\
+            -e DOCKER_USER="\$(id -u):\$(id -g)" \\
+            -v \$PWD/${reports}:/reports \\
+            ${dockerRunExtra} \\
+            ${imageTag} \\
+                sh -c '
+                give_back() { chown -R "\$DOCKER_USER" /reports; }
+                trap give_back EXIT
+                set -e
+                uv pip install --python /workspace/.venv/bin/python \\
+                    "duckdb>=2,<3"
+                echo "DuckDB version of this run:"
+                python -c "import duckdb; print(duckdb.__version__)"
+                pytest ${pytestArgs} \\
+                    --junitxml=/reports/pytest.xml \\
+                    ${tests}
+            '
+    """
+}
+
 // Zulip failure alert (seqpipe/infra#105). Builds that pass say nothing.
 //
 // `build-status` used to receive a "Started build" message *and* a result
@@ -298,8 +343,9 @@ String ciScope(String branch) {
 }
 
 pipeline {
-    // builder = general build agents; deploy targets don't carry it
-    agent { label 'builder' }
+    // builder = general build agents. dory carries the label too, but
+    // its CPU has no AVX2, and the stage duckdb_2 needs AVX2 (gpf#1660).
+    agent { label 'builder && !dory' }
 
     environment {
         // The one token every build-local Docker image tag and compose
@@ -804,6 +850,71 @@ pipeline {
                                 }
                             }
                             post { always { script { publishReports('web_api') } } }
+                        }
+
+                        // gpf#1660: the core small suite and the web_api
+                        // suite again, on DuckDB 2. The stages core and
+                        // web_api test DuckDB 1.5 from uv.lock. This
+                        // branch uses the same dist/gain and its own
+                        // compose project of the same docker-compose.yaml,
+                        // so the teardown of the stage core does not stop
+                        // its fixtures.
+                        stage('duckdb_2') {
+                            environment {
+                                COMPOSE_PROJECT = "gpf-ci-${env.CI_TAG}-duckdb2"
+                                COMPOSE_NETWORK = "gpf-ci-${env.CI_TAG}-duckdb2_default"
+                            }
+                            steps {
+                                script {
+                                    try {
+                                        sh '''
+                                            mkdir -p core/tests/.test_grr
+                                            docker compose -f docker-compose.yaml \
+                                                -p "$COMPOSE_PROJECT" \
+                                                up -d --wait apache s3
+                                            docker compose -f docker-compose.yaml \
+                                                -p "$COMPOSE_PROJECT" \
+                                                run --rm s3-setup
+                                        '''
+                                        sh '''
+                                            docker run --rm --network "$COMPOSE_NETWORK" \
+                                                curlimages/curl:latest \
+                                                --retry 10 --retry-delay 2 --retry-all-errors \
+                                                -fsS http://s3:9000/health/live
+                                        '''
+                                        runOnDuckdb2(
+                                            name: 'core',
+                                            tests: 'tests/small',
+                                            pytestArgs: '-n 5 --enable-http-testing --enable-s3-testing',
+                                            dockerRunExtra:
+                                                '--network "$COMPOSE_NETWORK" ' +
+                                                '-e HTTP_HOST=apache:80 ' +
+                                                '-e S3_HOST=s3:9000 ' +
+                                                '-v $PWD/core/tests/.test_grr:/workspace/core/tests/.test_grr',
+                                        )
+                                        runOnDuckdb2(
+                                            name: 'web_api',
+                                            tests: 'gpf_web/',
+                                            pytestArgs: '-n 5',
+                                            dockerRunExtra:
+                                                '-e DJANGO_SETTINGS_MODULE=' +
+                                                'gpf_web.test_settings',
+                                        )
+                                    } finally {
+                                        sh '''
+                                            docker compose -f docker-compose.yaml -p "$COMPOSE_PROJECT" down -v --remove-orphans || true
+                                        '''
+                                    }
+                                }
+                            }
+                            post {
+                                always {
+                                    junit(
+                                        allowEmptyResults: true,
+                                        testResults: 'reports/duckdb_2/*/pytest.xml',
+                                    )
+                                }
+                            }
                         }
 
                         stage('web_ui') {
@@ -2020,7 +2131,8 @@ print('gpf-web prefix settings OK')"
                 # them $CI_TAG-scoped. An rmi of an unscoped
                 # <name>:$BUILD_NUMBER here would untag a concurrent
                 # branch's image and reintroduce #1049 wholesale.
-                for img in gpf-core-ci gpf-web-api-ci gpf-web-ui-ci gpf-federation-ci gpf-rest-client-ci gpf-conda-builder-ci; do
+                for img in gpf-core-ci gpf-web-api-ci gpf-web-ui-ci gpf-federation-ci gpf-rest-client-ci gpf-conda-builder-ci \
+                           gpf-core-duckdb2-ci gpf-web-api-duckdb2-ci; do
                     docker rmi "$img:${CI_TAG}" 2>/dev/null || true
                 done
                 # Registry-prefixed prod images. The build-local
