@@ -23,7 +23,7 @@ dependencies:
   - pydantic>=2.8,<3
   - pysam>=0.23
   - python-box>=7.1
-  - python-duckdb>=1.5,<2
+  - python-duckdb>=2
   - pyyaml>=6
   - s3fs>=2026.2
   - scikit-learn>=1.5
