@@ -56,20 +56,22 @@ def test_query(
 
     assert len(res) == 12
 
-    assert res[0][0] == ["f1.1"]
-    assert res[0][1] == ["t4c8_study_1"]
-    assert res[0][2] == ["chr1:4"]
-    assert res[0][3] == ["sub(T->G)"]
-    assert res[0][5] == ["mom:F:unaffected;dad:M:unaffected"]
-    assert res[0][6] == [
+    # The query gives no row order: find the row by family and location.
+    rows = [r for r in res if r[0] == ["f1.1"] and r[2] == ["chr1:4"]]
+    assert len(rows) == 1
+    row = rows[0]
+    assert row[1] == ["t4c8_study_1"]
+    assert row[3] == ["sub(T->G)"]
+    assert row[5] == ["mom:F:unaffected;dad:M:unaffected"]
+    assert row[6] == [
         "mom:F:unaffected;dad:M:unaffected;prb:F:affected;sib:M:unaffected"]
-    assert res[0][7] == ["intergenic"]
-    assert res[0][8] == ["intergenic"]
-    assert res[0][9] == ["-"]
-    assert res[0][10] == ["166.340"]
-    assert res[0][11] == ["104.912"]
+    assert row[7] == ["intergenic"]
+    assert row[8] == ["intergenic"]
+    assert row[9] == ["-"]
+    assert row[10] == ["166.340"]
+    assert row[11] == ["104.912"]
 
-    ped_data = res[0][4]
+    ped_data = row[4]
     ped_coords = [
         ped_data[0][7], ped_data[1][7], ped_data[2][7], ped_data[3][7]]
     del ped_data[0][7]
@@ -218,9 +220,11 @@ def test_query_summary_variants_download(
     assert res[0]
     rows = [row.decode("utf-8")[:-1] for row in res]
     data = pd.DataFrame(
-        [x.split("\t") for x in rows[1:3]],
+        [x.split("\t") for x in rows[1:]],
         columns=rows[0].split("\t"),
     )
+    # The query gives no row order: take the two variants at chr1:4.
+    data = data[data["POS"] == "4"].sort_values("family id")
 
     assert data.to_dict(orient="list") == {
         "family id": ["f1.1", "f1.3"],

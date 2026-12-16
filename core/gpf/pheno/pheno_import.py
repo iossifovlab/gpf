@@ -67,6 +67,7 @@ from gpf.pheno.prepare.measure_classifier import (
     determine_histogram_type,
     inference_reference_impl,
 )
+from gpf.utils.duckdb_connect import duckdb_connect
 from gpf.utils.sql_utils import to_duckdb_transpile
 from gpf.variants.attributes import Status
 
@@ -538,7 +539,7 @@ def import_pheno_data(
 
     histogram_configs = _resolve_histogram_configs(config)
 
-    connection = duckdb.connect(pheno_db_filename)
+    connection = duckdb_connect(pheno_db_filename)
     create_tables(connection)
 
     print("READING PEDIGREE")

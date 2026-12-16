@@ -668,7 +668,15 @@ repository.
 ## Key Dependencies
 
 - **Python >=3.12** (images run 3.13), Django 5.2, DRF 3.16
-- **DuckDB 1.5** — primary embedded storage
+- **DuckDB 1.5 and 2** — primary embedded storage. gpf
+  supports DuckDB 1.5 and DuckDB 2 (`duckdb>=1.5,<3`;
+  `uv.lock` pins 1.5). Each database file that gpf writes
+  uses the storage version `v1.0.0`: open every connection
+  with `gpf.utils.duckdb_connect`. In the same process, a
+  plain `duckdb.connect` to a file that gpf holds open raises
+  `ConnectionException`. A host without AVX2 needs
+  `duckdb<2`, because the DuckDB 2 wheels stop with SIGILL
+  there
 - **pandas 3.1**, **numpy 2.2**, **pyarrow >=18** — data
   analysis
 - **pysam 0.23** — SAM/BAM file handling

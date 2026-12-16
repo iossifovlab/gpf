@@ -39,6 +39,7 @@ from gpf.tools.families_withdrawal_common import (
     require_study_kind,
     resolve_family_ids,
 )
+from gpf.utils.duckdb_connect import duckdb_connect
 
 logger = logging.getLogger(__name__)
 
@@ -158,7 +159,7 @@ def _remove_from_genotype_leaf(
         )
         sys.exit(1)
 
-    with duckdb.connect() as conn:
+    with duckdb_connect() as conn:
         conn.execute("SET memory_limit = '4G';")
         conn.execute("SET threads = 1;")
 

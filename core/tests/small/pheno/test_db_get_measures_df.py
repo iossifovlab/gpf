@@ -158,6 +158,31 @@ def test_legacy_measures_load_from_records(legacy_db: PhenoDb) -> None:
     assert all(measure.instrument_description is None for measure in measures)
 
 
+def test_get_measures_df_keeps_the_measure_table_order_after_the_join(
+    tmp_path: Path,
+) -> None:
+    # Many description rows of unknown measures make the join order
+    # differ from the order of the measure table.
+    db_file = tmp_path / "order.db"
+    shutil.copyfile(FAKE_DB, db_file)
+    with duckdb.connect(str(db_file)) as connection:
+        connection.execute(
+            "INSERT INTO measure_descriptions "
+            "SELECT 'unknown.m' || i, 'filler' FROM range(5000) t(i)")
+        expected = [
+            row[0] for row in connection.execute(
+                "SELECT measure_id FROM measure ORDER BY rowid").fetchall()
+        ]
+
+    pheno_db = PhenoDb(str(db_file))
+    try:
+        df = pheno_db.get_measures_df()
+    finally:
+        pheno_db.connection.close()
+
+    assert list(df.measure_id) == expected
+
+
 @pytest.mark.parametrize("col", OPTIONAL_TEXT_COLUMNS)
 def test_get_measures_df_preserves_optional_text(
     tmp_path: Path, col: str,

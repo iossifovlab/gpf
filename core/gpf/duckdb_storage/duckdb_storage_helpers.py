@@ -23,6 +23,7 @@ from gpf.duckdb_storage.duckdb_storage_config import (
 )
 from gpf.parquet.partition_descriptor import PartitionDescriptor
 from gpf.schema2_storage.schema2_import_storage import Schema2DatasetLayout
+from gpf.utils.duckdb_connect import duckdb_connect
 
 logger = logging.getLogger(__name__)
 PARQUET_SCAN = re.compile(r"parquet_scan\('(?P<parquet_path>.+)'\)")
@@ -40,7 +41,7 @@ def create_database_connection(
     logger.info(
         "duckdb connection to %s; read_only=%s", db_filename, read_only)
     try:
-        connection = duckdb.connect(db_filename, read_only=read_only)
+        connection = duckdb_connect(db_filename, read_only=read_only)
         if memory_limit is not None:
             if isinstance(memory_limit, ByteSize):
                 mlimit = memory_limit.human_readable(decimal=True)
@@ -62,7 +63,7 @@ def create_memory_connection(
 ) -> duckdb.DuckDBPyConnection:
     """Create a read-write connection to the DuckDb database."""
     try:
-        connection = duckdb.connect(":memory:")
+        connection = duckdb_connect(":memory:")
         if memory_limit is not None:
             if isinstance(memory_limit, ByteSize):
                 mlimit = memory_limit.human_readable(decimal=True)

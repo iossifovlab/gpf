@@ -80,9 +80,13 @@ def test_special_attrs_formatting(
         t4c8_query_transformer,
         t4c8_response_transformer,
     ))
-    row = vs[0]
-    assert row is not None
-    assert row == [
+    # The query gives no row order: find the row by family and location.
+    rows = [
+        r for r in vs
+        if r is not None and r[0] == ["f1.1"] and r[3] == ["chr1:4"]
+    ]
+    assert len(rows) == 1
+    assert rows[0] == [
         ["f1.1"],
         ["t4c8_study_1"],
         "autism",

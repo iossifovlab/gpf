@@ -22,6 +22,7 @@ from sqlglot.expressions import (
 )
 
 from gpf.gene_profile.statistic import GPStatistic
+from gpf.utils.duckdb_connect import duckdb_connect
 from gpf.utils.sql_utils import to_duckdb_transpile
 
 logger = logging.getLogger(__name__)
@@ -29,6 +30,13 @@ logger = logging.getLogger(__name__)
 
 class UnknownSortColumnError(ValueError):
     """Raised when a sort column is not a column of the gene profile table."""
+
+
+def _load_sqlite_extension() -> None:
+    """Install and load the DuckDB sqlite extension for legacy sqlite gpdb."""
+    with duckdb_connect() as connection:
+        connection.execute("INSTALL sqlite;")
+        connection.execute("LOAD sqlite;")
 
 
 class GeneProfileDB:
@@ -48,9 +56,7 @@ class GeneProfileDB:
         configuration: Box | dict | None,
         dbfile: str,
     ):
-        # Support legacy sqlite gpdb
-        duckdb.execute("INSTALL sqlite;")
-        duckdb.execute("LOAD sqlite;")
+        _load_sqlite_extension()
 
         self.dbfile = dbfile
         self.configuration = \
@@ -75,7 +81,7 @@ class GeneProfileDB:
         query = select("*") \
             .from_(self.table) \
             .where(column("symbol_name").eq(gene_symbol))
-        with duckdb.connect(f"{self.dbfile}", read_only=True) as connection:
+        with duckdb_connect(f"{self.dbfile}", read_only=True) as connection:
             rows = connection.execute(
                 to_duckdb_transpile(query),
             ).df().replace({np.nan: None}).to_dict("records")
@@ -255,7 +261,7 @@ class GeneProfileDB:
 
         # Can't have multiple connections with sqlite db alive when
         # one of those does a 'write' action. That's why connect here:
-        with duckdb.connect(f"{self.dbfile}", read_only=True) as connection:
+        with duckdb_connect(f"{self.dbfile}", read_only=True) as connection:
             if sort_by is not None:
                 sort_column = self._transform_sort_by(sort_by)
                 if sort_column not in self._table_columns(connection):
@@ -309,7 +315,7 @@ class GeneProfileDB:
                 self.PAGE_SIZE * (page - 1),
             )
 
-        with duckdb.connect(f"{self.dbfile}", read_only=True) as connection:
+        with duckdb_connect(f"{self.dbfile}", read_only=True) as connection:
             return [
                 row["symbol_name"] for row in connection.execute(
                     to_duckdb_transpile(query),
@@ -332,9 +338,7 @@ class GeneProfileDBWriter:
         configuration: Box | dict | None,
         dbfile: str,
     ):
-        # Support legacy sqlite gpdb
-        duckdb.execute("INSTALL sqlite;")
-        duckdb.execute("LOAD sqlite;")
+        _load_sqlite_extension()
 
         self.dbfile = dbfile
         self.configuration = \
@@ -385,7 +389,7 @@ class GeneProfileDBWriter:
         return copy(configuration)
 
     def drop_gp_table(self) -> None:
-        with duckdb.connect(f"{self.dbfile}") as connection:
+        with duckdb_connect(f"{self.dbfile}") as connection:
             connection.execute("DROP TABLE IF EXISTS gene_profile")
             connection.commit()
 
@@ -413,7 +417,7 @@ class GeneProfileDBWriter:
         )
 
         query = Create(this=self.schema, kind="TABLE", exists=True)
-        with duckdb.connect(f"{self.dbfile}") as connection:
+        with duckdb_connect(f"{self.dbfile}") as connection:
             connection.execute(to_duckdb_transpile(query))
 
     def insert_gp(
@@ -432,7 +436,7 @@ class GeneProfileDBWriter:
             connection.execute(to_duckdb_transpile(query))
             return
 
-        with duckdb.connect(f"{self.dbfile}") as conn:
+        with duckdb_connect(f"{self.dbfile}") as conn:
             conn.execute(to_duckdb_transpile(query))
 
     def _create_insert_map(
@@ -474,7 +478,7 @@ class GeneProfileDBWriter:
         gps: Iterable[GPStatistic],
     ) -> None:
         """Insert multiple GPStatistics into the DB."""
-        with duckdb.connect(f"{self.dbfile}") as connection:
+        with duckdb_connect(f"{self.dbfile}") as connection:
             cols = None
             vals = []
             for gp in gps:
@@ -494,7 +498,7 @@ class GeneProfileDBWriter:
 
     def update_gps_with_values(self, gs_values: dict[str, Any]) -> None:
         """Update gp statistic with values"""
-        with duckdb.connect(f"{self.dbfile}") as connection:
+        with duckdb_connect(f"{self.dbfile}") as connection:
             started = time.time()
             for idx, (gs, vals) in enumerate(gs_values.items(), 1):
                 query = update(

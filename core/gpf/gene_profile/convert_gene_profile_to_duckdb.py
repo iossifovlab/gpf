@@ -3,11 +3,11 @@ import os
 import sqlite3
 from pathlib import Path
 
-import duckdb
 import pandas as pd
 
 from gpf.gene_profile.db import GeneProfileDBWriter
 from gpf.gpf_instance.gpf_instance import GPFInstance
+from gpf.utils.duckdb_connect import duckdb_connect
 
 
 def main(
@@ -49,5 +49,5 @@ def main(
 
     df = pd.read_sql(query, conn)  # ruff: ignore[unused-variable]
 
-    with duckdb.connect(f"{gpdb.dbfile}") as connection:
+    with duckdb_connect(f"{gpdb.dbfile}") as connection:
         connection.execute("INSERT INTO gene_profile SELECT * FROM df")

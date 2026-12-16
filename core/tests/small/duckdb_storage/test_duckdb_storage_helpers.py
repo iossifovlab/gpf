@@ -1,13 +1,19 @@
 # pylint: disable=W0621,C0114,C0116,W0212,W0613
 
+import pathlib
 import textwrap
 
 import pytest
 import pytest_mock
 
 from gpf.duckdb_storage.duckdb_storage_helpers import (
+    create_database_connection,
     create_s3_secret_clause,
     parquet_scan_path,
+)
+from tests.duckdb_storage_version import (
+    DUCKDB_1_STORAGE_VERSION,
+    storage_version,
 )
 
 
@@ -86,3 +92,16 @@ def test_create_s3_secret_clause(
         endpoint_url=endpoint,
     )
     assert clause.strip() == expected_clause.strip()
+
+
+def test_create_database_connection_writes_duckdb_1_storage(
+    tmp_path: pathlib.Path,
+) -> None:
+    dbfile = tmp_path / "storage" / "study.duckdb"
+
+    connection = create_database_connection(
+        str(dbfile), read_only=False, memory_limit="1GB")
+    connection.execute("CREATE TABLE t AS SELECT 1 AS a")
+    connection.close()
+
+    assert storage_version(dbfile) == DUCKDB_1_STORAGE_VERSION

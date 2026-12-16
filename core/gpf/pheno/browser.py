@@ -24,6 +24,7 @@ from sqlglot.expressions import (
 )
 
 from gpf.pheno.common import MeasureType
+from gpf.utils.duckdb_connect import duckdb_connect
 from gpf.utils.sql_utils import to_duckdb_transpile
 
 
@@ -36,7 +37,7 @@ class PhenoBrowser:
         self, dbfile: str, *, read_only: bool = True,
     ):
         self.dbfile = dbfile
-        self.connection = duckdb.connect(
+        self.connection = duckdb_connect(
             f"{dbfile}", read_only=read_only)
         if not read_only:
             PhenoBrowser.create_browser_tables(self.connection)

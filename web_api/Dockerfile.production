@@ -73,10 +73,15 @@ COPY dist/web_api/gpf_web-*.whl ./
 # mysqlclient is the documented exception — no manylinux wheel
 # exists on PyPI; it always builds from source against the
 # libmariadb-dev installed above.
+#
+# "duckdb<2" (gpf#1660): gpf-core allows duckdb>=1.5,<3, but the
+# PyPI wheels of DuckDB 2 need a CPU with AVX2 and stop with
+# SIGILL without it. This install resolves without uv.lock, and
+# the nightly job deploys the image on dory, which has no AVX2.
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv pip install --python /opt/gpf/bin/python \
         --only-binary=:all: --no-binary=mysqlclient \
-        /wheels/*.whl "mysqlclient>=2.2"
+        /wheels/*.whl "mysqlclient>=2.2" "duckdb<2"
 
 
 # 2) Runtime: minimal slim image, just the runtime deps + the venv.

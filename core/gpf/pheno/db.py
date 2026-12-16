@@ -4,7 +4,6 @@ from collections.abc import Generator
 from functools import reduce
 from typing import Any, cast
 
-import duckdb
 import pandas as pd
 import sqlglot
 from sqlglot import column, expressions, select
@@ -19,6 +18,7 @@ from sqlglot.expressions import (
 )
 
 from gpf.pheno.common import MeasureType
+from gpf.utils.duckdb_connect import duckdb_connect
 from gpf.utils.sql_utils import glot_and, to_duckdb_transpile
 from gpf.variants.attributes import Role, Sex, Status
 
@@ -30,7 +30,7 @@ class PhenoDb:  # pylint: disable=too-many-instance-attributes
             self, dbfile: str, *, read_only: bool = True,
     ) -> None:
         self.dbfile = dbfile
-        self.connection = duckdb.connect(
+        self.connection = duckdb_connect(
             f"{dbfile}", read_only=read_only)
         self.family = table_("family")
         self.person = table_("person")
@@ -193,6 +193,10 @@ class PhenoDb:  # pylint: disable=too-many-instance-attributes
             query = query.where(columns[1].eq(instrument))
         if measure_type is not None:
             query = query.where(columns[3].eq(measure_type.value))
+
+        # A join gives no row order: keep the order of the measure table.
+        query = query.order_by(
+            column("rowid", measure_table.alias_or_name))
 
         with self.connection.cursor() as cursor:
             df = cursor.execute(to_duckdb_transpile(query)).df()
