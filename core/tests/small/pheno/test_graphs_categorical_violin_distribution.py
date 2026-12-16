@@ -1,13 +1,18 @@
 # pylint: disable=W0621,C0114,C0116,W0212,W0613,too-many-lines
 import pathlib
-from collections.abc import Generator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from typing import Any
+from unittest.mock import Mock
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 import pytest
 
-from gpf.pheno.graphs import draw_categorical_violin_distribution
+from gpf.pheno.graphs import (
+    draw_categorical_violin_distribution,
+    draw_ordinal_violin_distribution,
+)
 from gpf.pheno.pheno_data import Measure
 from gpf.pheno.prepare_data import PreparePhenoBrowserBase
 from gpf.variants.attributes import Role, Sex, Status
@@ -87,8 +92,20 @@ def test_draws_categories_ordered_by_count() -> None:
     drawn = draw_categorical_violin_distribution(df, "m")
 
     assert drawn is True
-    assert len(plt.get_fignums()) == 2
+    assert len(plt.get_fignums()) == 1
+    assert len(plt.gca().patches) == 6
     assert ytick_labels() == ["c", "b", "a"]
+
+
+def test_default_ordinal_draw_opens_one_figure_with_bars() -> None:
+    df = make_df([3, 2, 2, 1, 1, 1])
+
+    drawn = draw_ordinal_violin_distribution(df, "m")
+
+    assert drawn is True
+    assert len(plt.get_fignums()) == 1
+    assert len(plt.gca().patches) == 6
+    assert ytick_labels() == ["1", "2", "3"]
 
 
 def test_draws_the_column_label_limits_bars_and_legend() -> None:
@@ -171,16 +188,59 @@ def test_empty_role_name_joins_the_role_names() -> None:
     assert xtick_labels()[0].split("\n")[0] == "prb, sib"
 
 
-def test_given_ax_is_ignored_and_a_new_figure_is_drawn() -> None:
-    _, given_ax = plt.subplots()
-    df = make_df(["a", "a", "a"])
+@pytest.mark.parametrize(
+    "draw_distribution,values,expected_categories",
+    [
+        pytest.param(
+            draw_categorical_violin_distribution,
+            ["a", "b", "b", "c", "c", "c"], ["c", "b", "a"],
+            id="categorical",
+        ),
+        pytest.param(
+            draw_ordinal_violin_distribution,
+            [3, 2, 2, 1, 1, 1], ["1", "2", "3"],
+            id="ordinal",
+        ),
+    ],
+)
+def test_given_ax_owns_all_plot_content_when_another_figure_is_current(
+    draw_distribution: Callable[..., bool],
+    values: list[Any],
+    expected_categories: list[str],
+) -> None:
+    given_figure, given_ax = plt.subplots()
+    _, other_ax = plt.subplots()
+    figures_before = plt.get_fignums()
+    df = make_df(values)
+    # Matplotlib 3.8 and 3.9 accept no arguments to get_figure().
+    legacy_ax = Mock(wraps=given_ax, get_figure=lambda: given_figure)
 
-    drawn = draw_categorical_violin_distribution(df, "m", ax=given_ax)
+    drawn = draw_distribution(df, "m", ax=legacy_ax)
 
     assert drawn is True
-    assert len(given_ax.patches) == 0
-    assert len(plt.get_fignums()) == 2
-    assert plt.gca() is not given_ax
+    assert plt.get_fignums() == figures_before
+    assert len(given_ax.patches) == 6
+    assert [label.get_text() for label in given_ax.get_yticklabels()] == \
+        expected_categories
+    assert [label.get_text() for label in given_ax.get_xticklabels()] == [
+        "probands\n$\\it{affected}$\nall:   6\nM:    3\nF:    3",
+    ]
+    assert given_ax.get_xlim() == (-4.0, 4.0)
+    assert given_ax.get_ylim() == (-1.0, 3.0)
+    assert given_ax.get_ylabel() == "m"
+    assert given_ax.get_xlabel() == "role"
+    assert [text.get_text() for text in given_ax.texts] == [
+        "1", "2", "1", "1", "1", "0",
+    ]
+    legend = given_ax.get_legend()
+    assert legend is not None
+    assert legend.get_title().get_text() == "Sex"
+    assert len(other_ax.patches) == 0
+    assert len(other_ax.texts) == 0
+    assert other_ax.get_legend() is None
+    assert other_ax.get_xlabel() == ""
+    assert other_ax.get_ylabel() == ""
+    assert plt.gca() is other_ax
 
 
 def test_numerical_categories_sort_values_as_numbers() -> None:
@@ -323,14 +383,29 @@ def test_input_frame_is_unchanged() -> None:
     pd.testing.assert_frame_equal(df, expected)
 
 
-def test_build_values_categorical_distribution_leaves_one_figure_open(
+@pytest.mark.parametrize(
+    "build_distribution,values",
+    [
+        pytest.param(
+            PreparePhenoBrowserBase.build_values_categorical_distribution,
+            ["a", "a", "a"], id="categorical",
+        ),
+        pytest.param(
+            PreparePhenoBrowserBase.build_values_ordinal_distribution,
+            [1, 2, 3], id="ordinal",
+        ),
+    ],
+)
+def test_distribution_builder_saves_images_and_closes_its_figure(
     tmp_path: pathlib.Path,
+    build_distribution: Callable[..., dict[str, Any]],
+    values: list[Any],
 ) -> None:
     measure = Measure("i1.m", "m")
     measure.instrument_name = "i1"
-    df = make_df(["a", "a", "a"]).rename(columns={"m": "i1.m"})
+    df = make_df(values).rename(columns={"m": "i1.m"})
 
-    result = PreparePhenoBrowserBase.build_values_categorical_distribution(
+    result = build_distribution(
         "pheno", str(tmp_path), df, measure,
     )
 
@@ -340,4 +415,68 @@ def test_build_values_categorical_distribution_leaves_one_figure_open(
     }
     assert (tmp_path / "pheno/i1/i1.m.distribution_small.png").exists()
     assert (tmp_path / "pheno/i1/i1.m.distribution.png").exists()
-    assert len(plt.get_fignums()) == 1
+    assert plt.get_fignums() == []
+
+
+@pytest.mark.parametrize(
+    "build_distribution,values",
+    [
+        pytest.param(
+            PreparePhenoBrowserBase.build_values_categorical_distribution,
+            ["a", "b", "b", "c", "c", "c"], id="categorical",
+        ),
+        pytest.param(
+            PreparePhenoBrowserBase.build_values_ordinal_distribution,
+            [3, 2, 2, 1, 1, 1], id="ordinal",
+        ),
+    ],
+)
+def test_distribution_builder_ignores_an_existing_plot(
+    tmp_path: pathlib.Path,
+    build_distribution: Callable[..., dict[str, Any]],
+    values: list[Any],
+) -> None:
+    measure = Measure("i1.m", "m")
+    measure.instrument_name = "i1"
+    df = make_df(values).rename(columns={"m": "i1.m"})
+    baseline = build_distribution("pheno", str(tmp_path), df, measure)
+    expected_image = plt.imread(tmp_path / baseline["figure_distribution"])
+    _, previous_ax = plt.subplots()
+    previous_ax.barh([0], [100])
+    previous_ax.scatter([0, 100], [0, 1])
+    previous_ax.text(0, 0, "previous measure")
+    figures_before = plt.get_fignums()
+
+    result = build_distribution("pheno", str(tmp_path), df, measure)
+
+    actual_image = plt.imread(tmp_path / result["figure_distribution"])
+    np.testing.assert_array_equal(actual_image, expected_image)
+    assert plt.get_fignums() == figures_before
+    assert len(previous_ax.patches) == 1
+    assert len(previous_ax.texts) == 1
+
+
+@pytest.mark.parametrize(
+    "build_distribution",
+    [
+        PreparePhenoBrowserBase.build_values_categorical_distribution,
+        PreparePhenoBrowserBase.build_values_ordinal_distribution,
+    ],
+    ids=["categorical", "ordinal"],
+)
+def test_distribution_builder_closes_figure_when_measure_id_skips_save(
+    tmp_path: pathlib.Path,
+    build_distribution: Callable[..., dict[str, Any]],
+) -> None:
+    measure = Measure("i1.m/part", "m/part")
+    measure.instrument_name = "i1"
+    df = make_df([1, 2, 3]).rename(columns={"m": measure.measure_id})
+
+    result = build_distribution("pheno", str(tmp_path), df, measure)
+
+    assert result == {
+        "figure_distribution_small": None,
+        "figure_distribution": None,
+    }
+    assert not list(tmp_path.iterdir())
+    assert plt.get_fignums() == []

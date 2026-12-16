@@ -427,7 +427,10 @@ def draw_categorical_violin_distribution(
         0, len(columns) * 2 * binned_maximum, 2 * binned_maximum,
     )
 
-    fig, ax = plt.subplots()
+    fig = ax.get_figure()
+    while fig is not None and not isinstance(fig, Figure):
+        fig = fig.get_figure()
+    assert fig is not None
     fig.set_layout_engine("tight")
     set_figure_size(fig, len(columns))
     female_text_offset = binned_maximum * 0.05
@@ -474,7 +477,7 @@ def draw_categorical_violin_distribution(
 
     ax.set_ylabel(measure_id)
     ax.set_xlabel("role")
-    plt.xticks(x_locations, role_labels(columns))
+    ax.set_xticks(x_locations, role_labels(columns))
 
     male_female_legend(color_male, color_female, ax)
     return True
