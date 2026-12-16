@@ -190,16 +190,21 @@ class PhenoDb:  # pylint: disable=too-many-instance-attributes
         query = query.where(f"{columns[3].sql()} IS NOT NULL")
 
         if instrument is not None:
-            query = query.where(columns[1]).eq(instrument)
+            query = query.where(columns[1].eq(instrument))
         if measure_type is not None:
-            query = query.where(columns[3]).eq(measure_type.value)
+            query = query.where(columns[3].eq(measure_type.value))
 
         with self.connection.cursor() as cursor:
             df = cursor.execute(to_duckdb_transpile(query)).df()
 
-        df["histogram_config"] = df["histogram_config"].apply(
-            lambda x: None if pd.isna(x) else str(x),
-        )
+        for name in (
+            "instrument_description", "description", "histogram_config",
+        ):
+            df[name] = pd.Series(
+                [None if pd.isna(value) else str(value) for value in df[name]],
+                index=df.index,
+                dtype=object,
+            )
 
         df_columns = [
             "measure_id",

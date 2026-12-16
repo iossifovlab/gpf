@@ -1,5 +1,5 @@
 # pylint: disable=W0621,C0114,C0116
-import re
+import shutil
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -9,6 +9,7 @@ import pytest
 
 from gpf.pheno.common import MeasureType
 from gpf.pheno.db import PhenoDb
+from gpf.pheno.pheno_data import Measure
 
 FAKE_DB = (
     Path(__file__).parent / "fixtures" / "fake_phenoDB" / "fake" / "fake.db"
@@ -31,6 +32,10 @@ MEASURES_DF_COLUMNS = [
     "max_value",
 ]
 
+OPTIONAL_TEXT_COLUMNS = (
+    "instrument_description", "description", "histogram_config",
+)
+
 
 @pytest.fixture(scope="module")
 def db() -> Iterator[PhenoDb]:
@@ -39,41 +44,69 @@ def db() -> Iterator[PhenoDb]:
     pheno_db.connection.close()
 
 
-def test_get_measures_df_filters_by_instrument(db: PhenoDb) -> None:
-    df = db.get_measures_df(instrument="i1")
+@pytest.fixture(params=["db", "legacy_db"])
+def measures_db(request: pytest.FixtureRequest) -> PhenoDb:
+    return request.getfixturevalue(request.param)
+
+
+def test_get_measures_df_without_filters(measures_db: PhenoDb) -> None:
+    df = measures_db.get_measures_df()
+
+    assert len(df) == 15
+    assert list(df.columns) == MEASURES_DF_COLUMNS
+
+
+def test_get_measures_df_filters_by_instrument(measures_db: PhenoDb) -> None:
+    df = measures_db.get_measures_df(instrument="i1")
 
     assert len(df) == 12
     assert set(df["instrument_name"]) == {"i1"}
 
 
-def test_get_measures_df_unknown_instrument_returns_no_rows(
-    db: PhenoDb,
+@pytest.mark.parametrize("instrument,measure_type", [
+    ("nope", None),
+    ("nope", MeasureType.continuous),
+    ("i2", MeasureType.continuous),
+])
+def test_get_measures_df_empty_results_keep_columns(
+    measures_db: PhenoDb,
+    instrument: str,
+    measure_type: MeasureType | None,
 ) -> None:
-    df = db.get_measures_df(instrument="nope")
+    df = measures_db.get_measures_df(
+        instrument=instrument, measure_type=measure_type,
+    )
 
     assert len(df) == 0
     assert list(df.columns) == MEASURES_DF_COLUMNS
+    for col in OPTIONAL_TEXT_COLUMNS:
+        assert df[col].dtype == object
 
 
-def test_get_measures_df_filters_by_measure_type(db: PhenoDb) -> None:
-    df = db.get_measures_df(measure_type=MeasureType.continuous)
+def test_get_measures_df_filters_by_measure_type(measures_db: PhenoDb) -> None:
+    df = measures_db.get_measures_df(measure_type=MeasureType.continuous)
 
     assert len(df) == 7
     assert set(df["measure_type"]) == {MeasureType.continuous.value}
 
 
-def test_get_measures_df_instrument_and_measure_type_raise(
-    db: PhenoDb,
+def test_get_measures_df_combines_filters(
+    measures_db: PhenoDb,
 ) -> None:
-    # Pins the odd behavior that #1515 tracks: the two filters together
-    # fail, because `Select.eq` wraps the query in an `EQ` node.
-    with pytest.raises(
-        AttributeError,
-        match=re.escape("'EQ' object has no attribute 'where'"),
-    ):
-        db.get_measures_df(
-            instrument="i1", measure_type=MeasureType.continuous,
-        )
+    all_measures = measures_db.get_measures_df()
+    expected = all_measures.loc[
+        (all_measures["instrument_name"] == "i1")
+        & (all_measures["measure_type"] == MeasureType.continuous.value)
+    ]
+
+    df = measures_db.get_measures_df(
+        instrument="i1", measure_type=MeasureType.continuous,
+    )
+
+    assert len(df) == 7
+    pd.testing.assert_frame_equal(
+        df.reset_index(drop=True), expected.reset_index(drop=True),
+    )
 
 
 @pytest.fixture
@@ -106,8 +139,60 @@ def test_get_measures_df_legacy_db_without_histogram_config(
     assert len(df) == 15
     assert list(df.columns) == MEASURES_DF_COLUMNS
     assert set(df["measure_id"]) == set(db.get_measures_df()["measure_id"])
-    # Pins the odd behavior that #1515 tracks: the `NULL` columns come
-    # back as `Int32` columns of `pd.NA`, not as `None`.
-    for col in ("instrument_description", "description", "histogram_config"):
-        assert str(df[col].dtype) == "Int32"
-        assert df[col].map(pd.isna).all()
+    for col in OPTIONAL_TEXT_COLUMNS:
+        assert df[col].dtype == object
+        assert df[col].tolist() == [None] * len(df)
+
+
+def test_legacy_measures_load_from_records(legacy_db: PhenoDb) -> None:
+    records = legacy_db.get_measures_df().to_dict("records")
+
+    measures = [Measure.from_record(record) for record in records]
+
+    assert len(measures) == 15
+    assert {measure.measure_id for measure in measures} == {
+        record["measure_id"] for record in records
+    }
+    assert all(measure.histogram_config is None for measure in measures)
+    assert all(measure.description is None for measure in measures)
+    assert all(measure.instrument_description is None for measure in measures)
+
+
+@pytest.mark.parametrize("col", OPTIONAL_TEXT_COLUMNS)
+def test_get_measures_df_preserves_optional_text(
+    tmp_path: Path, col: str,
+) -> None:
+    db_file = tmp_path / "text.db"
+    shutil.copyfile(FAKE_DB, db_file)
+    instrument_description = "Instrument one's description: café"
+    description = "Measure one's description: naïve"
+    histogram_config = '{"bins": [1, 2, 3]}'
+    with duckdb.connect(str(db_file)) as connection:
+        connection.execute(
+            "INSERT INTO instrument_descriptions VALUES (?, ?)",
+            ["i1", instrument_description],
+        )
+        connection.execute(
+            "UPDATE measure_descriptions SET description = ? "
+            "WHERE measure_id = 'i1.m1'", [description],
+        )
+        connection.execute(
+            "UPDATE measure SET histogram_config = ? "
+            "WHERE measure_id = 'i1.m1'", [histogram_config],
+        )
+    expected = {
+        "instrument_description": instrument_description,
+        "description": description,
+        "histogram_config": histogram_config,
+    }
+
+    pheno_db = PhenoDb(str(db_file))
+    try:
+        df = pheno_db.get_measures_df().set_index("measure_id")
+    finally:
+        pheno_db.connection.close()
+
+    assert df[col].dtype == object
+    assert df.loc["i1.m1", col] == expected[col]
+    assert df.loc["i2.m1", col] is None
+    assert all(value is None or isinstance(value, str) for value in df[col])
