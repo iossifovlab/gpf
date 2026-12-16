@@ -32,6 +32,13 @@ class UnknownSortColumnError(ValueError):
     """Raised when a sort column is not a column of the gene profile table."""
 
 
+def _load_sqlite_extension() -> None:
+    """Install and load the DuckDB sqlite extension for legacy sqlite gpdb."""
+    with duckdb_connect() as connection:
+        connection.execute("INSTALL sqlite;")
+        connection.execute("LOAD sqlite;")
+
+
 class GeneProfileDB:
     """
     Class for managing the gene profile database.
@@ -49,10 +56,7 @@ class GeneProfileDB:
         configuration: Box | dict | None,
         dbfile: str,
     ):
-        # Support legacy sqlite gpdb
-        with duckdb_connect() as connection:
-            connection.execute("INSTALL sqlite;")
-            connection.execute("LOAD sqlite;")
+        _load_sqlite_extension()
 
         self.dbfile = dbfile
         self.configuration = \
@@ -334,10 +338,7 @@ class GeneProfileDBWriter:
         configuration: Box | dict | None,
         dbfile: str,
     ):
-        # Support legacy sqlite gpdb
-        with duckdb_connect() as connection:
-            connection.execute("INSTALL sqlite;")
-            connection.execute("LOAD sqlite;")
+        _load_sqlite_extension()
 
         self.dbfile = dbfile
         self.configuration = \
