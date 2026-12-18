@@ -23,6 +23,10 @@
 //      values with the fixtures.
 //
 // The stages pass the files between agents with stash and unstash.
+// Stage 1 fails when the solver did not install the newest gpf-core
+// of the dev channel. Stage 1 records the gpf-core and gain-core
+// builds of its env in compat/build. Stages 2 and 3 install exactly
+// these builds and fail on a different build.
 //
 // gpf-nightly starts this job beside gpf-python-matrix, with
 // `propagate: false`: a red run does not change the nightly result.
@@ -33,14 +37,19 @@
 // The image of conda-builder/Dockerfile.
 MICROMAMBA_IMAGE = 'mambaorg/micromamba:2.3.2'
 
-// Runs `script` in a fresh conda env with gpf-core and `extraSpecs`.
+CONDA_DEV_CHANNEL = 'https://wheels.seqpipe.org/conda-dev'
+
+// Runs `script` in a fresh conda env with `specs`. Stage 1 passes
+// `gpf-core`. Stages 2 and 3 pass the specs that stage 1 recorded, so
+// that all three stages test the same gpf-core and gain-core builds.
 // The container runs as the Jenkins user, so each file that it writes
 // in the workspace belongs to the agent user. HOME and the root prefix
 // of micromamba go to /tmp of the container: the image's home is not
 // writable for an arbitrary UID. The env lives in the container and
 // goes away with it. `script` runs in the root of the checkout, with
-// the python of the env as `$PY`.
-def inCondaEnv(String label, String extraSpecs, String script) {
+// the python of the env as `$PY` and the output of
+// `micromamba list --json` in /tmp/env-list.json.
+def inCondaEnv(String label, String specs, String script) {
     sh label: label, script: """
         docker run --rm \\
             --user "\$(id -u):\$(id -g)" \\
@@ -54,11 +63,13 @@ def inCondaEnv(String label, String extraSpecs, String script) {
                 set -euxo pipefail
                 micromamba create --yes --prefix /tmp/env \\
                     --override-channels \\
-                    --channel https://wheels.seqpipe.org/conda-dev \\
+                    --channel ${CONDA_DEV_CHANNEL} \\
                     --channel conda-forge \\
-                    python=3.13 gpf-core ${extraSpecs}
+                    python=3.13 ${specs}
                 micromamba list --prefix /tmp/env \\
                     | grep -E "gpf-core|gain-core|python-duckdb"
+                micromamba list --prefix /tmp/env --json \\
+                    > /tmp/env-list.json
                 PY="micromamba run --prefix /tmp/env python"
                 ${script}
             '
@@ -111,11 +122,22 @@ pipeline {
             agent { label 'builder && !dory' }
             steps {
                 sh 'rm -rf compat && mkdir -p compat'
-                inCondaEnv('gpf with DuckDB 2: write', '', '''
-                    $PY scripts/duckdb_compat_check.py check-version --major 2
-                    $PY scripts/duckdb_compat_check.py write --out compat/duckdb2
-                ''')
-                stash name: 'duckdb2-files', includes: 'compat/duckdb2/**'
+                // record-build fails when the solver did not install
+                // the newest gpf-core of the dev channel. The record
+                // pins stages 2 and 3 to the same builds.
+                inCondaEnv('gpf with DuckDB 2: write', 'gpf-core', """
+                    micromamba search --json --override-channels \\
+                        --channel ${CONDA_DEV_CHANNEL} gpf-core \\
+                        > /tmp/channel-list.json
+                    \$PY scripts/duckdb_compat_check.py record-build \\
+                        --env-list /tmp/env-list.json \\
+                        --channel-list /tmp/channel-list.json \\
+                        --out compat/build
+                    \$PY scripts/duckdb_compat_check.py check-version --major 2
+                    \$PY scripts/duckdb_compat_check.py write --out compat/duckdb2
+                """)
+                stash name: 'duckdb2-files',
+                      includes: 'compat/duckdb2/**, compat/build/**'
             }
         }
 
@@ -125,13 +147,17 @@ pipeline {
                 sh 'rm -rf compat && mkdir -p compat'
                 unstash 'duckdb2-files'
                 inCondaEnv('gpf with DuckDB 1.5: read, write',
-                           '"python-duckdb<2"', '''
+                           '$(cat compat/build/specs.txt) "python-duckdb<2"',
+                           '''
+                    $PY scripts/duckdb_compat_check.py check-build \\
+                        --env-list /tmp/env-list.json --expected compat/build
                     $PY scripts/duckdb_compat_check.py check-version --major 1
                     $PY scripts/duckdb_compat_check.py read \\
                         --in compat/duckdb2 --written-by-major 2
                     $PY scripts/duckdb_compat_check.py write --out compat/duckdb1
                 ''')
-                stash name: 'duckdb1-files', includes: 'compat/duckdb1/**'
+                stash name: 'duckdb1-files',
+                      includes: 'compat/duckdb1/**, compat/build/**'
             }
         }
 
@@ -140,7 +166,10 @@ pipeline {
             steps {
                 sh 'rm -rf compat && mkdir -p compat'
                 unstash 'duckdb1-files'
-                inCondaEnv('gpf with DuckDB 2: read', '', '''
+                inCondaEnv('gpf with DuckDB 2: read',
+                           '$(cat compat/build/specs.txt)', '''
+                    $PY scripts/duckdb_compat_check.py check-build \\
+                        --env-list /tmp/env-list.json --expected compat/build
                     $PY scripts/duckdb_compat_check.py check-version --major 2
                     $PY scripts/duckdb_compat_check.py read \\
                         --in compat/duckdb1 --written-by-major 1

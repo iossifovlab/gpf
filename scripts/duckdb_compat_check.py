@@ -15,6 +15,16 @@ the dev channel. The script has three commands:
 - `read --in DIR --written-by-major N` reads the files of `write`
   with gpf and compares the values with the expected values. It fails
   on a difference.
+- `record-build --env-list FILE --channel-list FILE --out DIR` fails
+  when the env holds a `gpf-core` that is not the newest build of the
+  channel. Then the command records the `gpf-core` and `gain-core` of
+  the env in `DIR/build.json`, and their match specs in
+  `DIR/specs.txt`. FILE of `--env-list` is the output of
+  `micromamba list --json`. FILE of `--channel-list` is the output of
+  `micromamba search --json gpf-core`.
+- `check-build --env-list FILE --expected DIR` fails when the
+  `gpf-core` or the `gain-core` of the env differs from the record of
+  `record-build`.
 
 Run the script from the root of the repo, so that it finds the
 fixtures. The script imports gpf from the environment, not from the
@@ -300,6 +310,78 @@ def read(in_dir: Path, written_by_major: int) -> None:
     print("read check passed")
 
 
+BUILD_PACKAGES = ("gpf-core", "gain-core")
+
+
+def installed_builds(env_list: Path) -> dict[str, dict[str, str]]:
+    """Return the version and the build of each package of BUILD_PACKAGES.
+
+    `env_list` is the output of `micromamba list --json`.
+    """
+    packages = {
+        pkg["name"]: pkg for pkg in json.loads(env_list.read_text())
+    }
+    builds = {}
+    for name in BUILD_PACKAGES:
+        if name not in packages:
+            raise CompatError(f"the env holds no {name}")
+        pkg = packages[name]
+        builds[name] = {
+            "version": str(pkg["version"]),
+            "build": str(pkg["build_string"]),
+        }
+    return builds
+
+
+def newest_channel_build(channel_list: Path) -> dict[str, str]:
+    """Return the newest `gpf-core` of the channel, by build timestamp.
+
+    `channel_list` is the output of `micromamba search --json gpf-core`.
+    """
+    pkgs = [
+        pkg for pkg in json.loads(channel_list.read_text())["result"]["pkgs"]
+        if pkg["name"] == "gpf-core"
+    ]
+    if not pkgs:
+        raise CompatError("the channel holds no gpf-core")
+    newest = max(pkgs, key=lambda pkg: int(pkg.get("timestamp", 0)))
+    return {
+        "version": str(newest["version"]),
+        "build": str(newest["build_string"]),
+    }
+
+
+def record_build(env_list: Path, channel_list: Path, out_dir: Path) -> None:
+    """Record the builds of the env. Fail on an older `gpf-core`.
+
+    An older `gpf-core` means that the solver could not install the
+    newest one, so the job must not go on with the older one.
+    """
+    builds = installed_builds(env_list)
+    newest = newest_channel_build(channel_list)
+    print(f"installed: {builds}, newest gpf-core of the channel: {newest}")
+    if builds["gpf-core"] != newest:
+        raise CompatError(
+            f"the env holds gpf-core {builds['gpf-core']}, "
+            f"the newest build of the channel is {newest}")
+    out_dir.mkdir(parents=True, exist_ok=False)
+    (out_dir / "build.json").write_text(json.dumps(builds) + "\n")
+    specs = " ".join(
+        f"{name}=={build['version']}" for name, build in builds.items())
+    (out_dir / "specs.txt").write_text(specs + "\n")
+    print(f"recorded {specs}")
+
+
+def check_build(env_list: Path, expected_dir: Path) -> None:
+    """Fail when the builds of the env differ from the recorded builds."""
+    builds = installed_builds(env_list)
+    expected = json.loads((expected_dir / "build.json").read_text())
+    print(f"installed: {builds}, recorded: {expected}")
+    if builds != expected:
+        raise CompatError(
+            f"the env holds {builds}, stage 1 recorded {expected}")
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run one command of the check. Return 1 when a check fails."""
     parser = argparse.ArgumentParser(
@@ -312,6 +394,13 @@ def main(argv: list[str] | None = None) -> int:
     read_parser = commands.add_parser("read")
     read_parser.add_argument("--in", dest="in_dir", type=Path, required=True)
     read_parser.add_argument("--written-by-major", type=int, required=True)
+    record_parser = commands.add_parser("record-build")
+    record_parser.add_argument("--env-list", type=Path, required=True)
+    record_parser.add_argument("--channel-list", type=Path, required=True)
+    record_parser.add_argument("--out", type=Path, required=True)
+    check_build_parser = commands.add_parser("check-build")
+    check_build_parser.add_argument("--env-list", type=Path, required=True)
+    check_build_parser.add_argument("--expected", type=Path, required=True)
     args = parser.parse_args(argv)
 
     try:
@@ -319,6 +408,10 @@ def main(argv: list[str] | None = None) -> int:
             check_version(args.major)
         elif args.command == "write":
             write(args.out)
+        elif args.command == "record-build":
+            record_build(args.env_list, args.channel_list, args.out)
+        elif args.command == "check-build":
+            check_build(args.env_list, args.expected)
         else:
             read(args.in_dir, args.written_by_major)
     except CompatError as error:
