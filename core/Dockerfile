@@ -123,6 +123,9 @@ COPY scripts/gain_wheel_version.sh ./scripts/
 # tests/small/test_crap_churn.py fail when it is missing (#1187).
 COPY scripts/crap_report_html.py ./scripts/
 COPY Jenkinsfile CLAUDE.md README.md ./
+# tests/small/test_duckdb_compat_channels.py holds the channels of the
+# DuckDB compat job to environment.yml and fails when the file is missing.
+COPY Jenkinsfile.duckdb-compat ./
 # tests/small/test_gain_wheel_version.py guards the gain-core that the
 # docs-e2e jobs copy, and fails when these files are missing (gpf#1589).
 COPY docs_e2e/Jenkinsfile.docs-e2e docs_e2e/Jenkinsfile.docs-e2e-prewarm ./docs_e2e/
