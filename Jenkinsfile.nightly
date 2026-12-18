@@ -2,7 +2,7 @@
 // and re-runs the integration jobs unconditionally. Catches
 // dependency drift / silently-stale caches on quiet days.
 //
-// Five downstreams are exercised:
+// Six downstreams are exercised:
 //   - iossifovlab/gpf/master              — full rebuild, lint+tests+
 //                                           wheels for core + web_api +
 //                                           federation + rest_client
@@ -29,6 +29,13 @@
 //                                           sends its own alert
 //                                           (iossifovlab/gain#2385,
 //                                           decision 5).
+//   - /gpf-duckdb-compat                  — gpf from the dev conda
+//                                           channel with DuckDB 2 and
+//                                           with DuckDB 1.5 on dory;
+//                                           files move both ways.
+//                                           Runs beside the matrix,
+//                                           with the same rules
+//                                           (gpf#1662).
 //
 // The first three stages are wrapped in `catchError` with
 // buildResult: 'FAILURE', so a failure in one doesn't mask the
@@ -162,10 +169,10 @@ pipeline {
             }
         }
 
-        // The deploy and the python matrix run side by side. The
-        // matrix does not hold the deploy, and a failed deploy
-        // does not stop the matrix. failFast stays false, so
-        // each branch runs to its end.
+        // The deploy, the python matrix and the DuckDB compat job
+        // run side by side. The two checks do not hold the deploy,
+        // and a failed deploy does not stop them. failFast stays
+        // false, so each branch runs to its end.
         stage('Deploy and python matrix') {
             parallel {
                 stage('Deploy on dory') {
@@ -307,6 +314,58 @@ pipeline {
                                             "${currentBuild.displayName}]" +
                                             "(${env.BUILD_URL}) " +
                                             "gpf-python-matrix did not " +
+                                            "start: ${e.message}",
+                                    )
+                                    throw e
+                                }
+                            }
+                        }
+                    }
+                }
+
+                stage('Run gpf-duckdb-compat') {
+                    // Runs beside gpf-python-matrix, with the same gate
+                    // and the same result rules (gpf#1662). The job
+                    // installs gpf from the dev conda channel and moves
+                    // DuckDB files between DuckDB 2 and DuckDB 1.5 on dory.
+                    // propagate: false: a red, unstable or aborted run
+                    // leaves this stage and the nightly green.
+                    // gpf-duckdb-compat reports its own result with a
+                    // Zulip alert (topic: nightly) and bounds its own run
+                    // with a 1-hour timeout. Only a job that cannot start
+                    // turns this stage UNSTABLE, with an alert from the
+                    // catch block.
+                    when {
+                        expression {
+                            currentBuild.currentResult == 'SUCCESS'
+                        }
+                    }
+                    steps {
+                        catchError(buildResult: 'SUCCESS',
+                                   stageResult: 'UNSTABLE') {
+                            script {
+                                try {
+                                    def compatRun = build(
+                                        job: '/gpf-duckdb-compat',
+                                        wait: true,
+                                        propagate: false,
+                                        parameters: [
+                                            string(name: 'BRANCH_NAME',
+                                                   value: 'master'),
+                                        ],
+                                    )
+                                    echo "gpf-duckdb-compat " +
+                                        "#${compatRun.number}: " +
+                                        "${compatRun.result} " +
+                                        "(does not gate the deploy)"
+                                } catch (hudson.AbortException e) {
+                                    zulipSend(
+                                        topic: 'nightly',
+                                        message: "@**channel** ⚠️ " +
+                                            "[${env.JOB_NAME} " +
+                                            "${currentBuild.displayName}]" +
+                                            "(${env.BUILD_URL}) " +
+                                            "gpf-duckdb-compat did not " +
                                             "start: ${e.message}",
                                     )
                                     throw e
