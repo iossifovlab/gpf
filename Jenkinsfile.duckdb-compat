@@ -8,7 +8,7 @@
 //
 // Each stage installs gpf-core from the dev conda channel
 // https://wheels.seqpipe.org/conda-dev (master builds, ADR 0002 of the
-// workspace) and conda-forge into a fresh env, in a micromamba
+// workspace), conda-forge and bioconda into a fresh env, in a micromamba
 // container. scripts/duckdb_compat_check.py does the checks:
 //
 //   1. DuckDB 2 writes: on an agent with AVX2, gpf with no DuckDB
@@ -65,6 +65,7 @@ def inCondaEnv(String label, String specs, String script) {
                     --override-channels \\
                     --channel ${CONDA_DEV_CHANNEL} \\
                     --channel conda-forge \\
+                    --channel bioconda \\
                     python=3.13 ${specs}
                 micromamba list --prefix /tmp/env \\
                     | grep -E "gpf-core|gain-core|python-duckdb"

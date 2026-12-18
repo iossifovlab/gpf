@@ -20,8 +20,9 @@ for local development. CI consumes it in two places: the
 docs-e2e suite (`docs_e2e/`) installs `gpf-web` with mamba,
 and the nightly `gpf-duckdb-compat` job
 (`Jenkinsfile.duckdb-compat`) installs `gpf-core` from the
-conda dev channel and conda-forge. The job fails when the
-newest `gpf-core` of the dev channel does not install. See
+conda dev channel, conda-forge and bioconda. The job fails
+when the newest `gpf-core` of the dev channel does not
+install. See
 `README.md` for the conda setup commands.
 
 The `gain` package lives in a separate repository
