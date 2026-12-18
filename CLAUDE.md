@@ -16,11 +16,13 @@ Simplex Collection with ~2,600 autism families).
 images (`core/`, `web_api/`, `federation/`,
 `rest_client/Dockerfile`) and the production builder
 (`web_api/Dockerfile.production`). Conda/Mamba is supported
-for local development. One CI job consumes it: the nightly
-`gpf-duckdb-compat` job (`Jenkinsfile.duckdb-compat`)
-installs `gpf-core` from the conda dev channel and
-conda-forge, so a broken `gpf-core` conda recipe turns that
-job red. See `README.md` for the conda setup commands.
+for local development. CI consumes it in two places: the
+docs-e2e suite (`docs_e2e/`) installs `gpf-web` with mamba,
+and the nightly `gpf-duckdb-compat` job
+(`Jenkinsfile.duckdb-compat`) installs `gpf-core` from the
+conda dev channel and conda-forge. A broken `gpf-core` conda
+recipe turns both red. See `README.md` for the conda setup
+commands.
 
 The `gain` package lives in a separate repository
 (<https://github.com/iossifovlab/gain>) and must be
