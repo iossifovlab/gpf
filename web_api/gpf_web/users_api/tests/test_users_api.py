@@ -94,23 +94,13 @@ def test_email_validaiton() -> None:
     assert not is_email_valid("invalid@uppercasedomain.Com")
 
 
-def test_email_validation_rejects_long_bad_domain_fast() -> None:
-    email = "a@" + "a" * 26 + "!"
-
-    start = time.perf_counter()
-    valid = is_email_valid(email)
-    elapsed = time.perf_counter() - start
-
-    assert not valid
-    assert elapsed < 1.0
-
-
 @pytest.mark.parametrize("email", [
+    "a@" + "a" * 26 + "!",
     "a@" + "a" * 20000 + "!",
     "a@" + "a-" * 20000 + "!",
     "a" * 50000,
-], ids=["long-domain", "long-hyphen-domain", "long-no-at"])
-def test_email_validation_rejects_very_long_email_fast(email: str) -> None:
+], ids=["bad-domain", "long-domain", "long-hyphen-domain", "long-no-at"])
+def test_email_validation_rejects_bad_email_fast(email: str) -> None:
     start = time.perf_counter()
     valid = is_email_valid(email)
     elapsed = time.perf_counter() - start
