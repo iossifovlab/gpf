@@ -50,6 +50,7 @@ PERSON_COLUMN = "personId"
 PHENO_ID = "compat"
 CONTINUOUS_MEASURES = ["age", "iq", "m1"]
 CATEGORICAL_MEASURES = ["m5"]
+MEASURES = CONTINUOUS_MEASURES + CATEGORICAL_MEASURES
 
 # DuckDB 1.0 and later write this tag for the storage version v1.0.0.
 STORAGE_VERSION = "v1.0.0+"
@@ -136,13 +137,13 @@ class CompatError(Exception):
     """A check found a difference."""
 
 
-def duckdb_major() -> int:
-    return int(duckdb.__version__.split(".", 1)[0])
+def major_of(version: str) -> int:
+    return int(version.split(".", 1)[0])
 
 
 def check_version(major: int) -> None:
     print(f"DuckDB {duckdb.__version__} in {sys.executable}")
-    if duckdb_major() != major:
+    if major_of(duckdb.__version__) != major:
         raise CompatError(
             f"expected DuckDB {major}.x, found {duckdb.__version__}")
 
@@ -212,7 +213,7 @@ def is_missing(value: Any) -> bool:
 def compare_pheno(dbfile: Path) -> list[str]:
     """Compare the measure values of the pheno database with the fixture."""
     expected = expected_pheno_values()
-    measures = [f"i1.{m}" for m in CONTINUOUS_MEASURES + CATEGORICAL_MEASURES]
+    measures = [f"i1.{m}" for m in MEASURES]
     study = PhenotypeStudy(PHENO_ID, str(dbfile))
     try:
         rows = {
@@ -228,7 +229,7 @@ def compare_pheno(dbfile: Path) -> list[str]:
             f"pheno: {len(rows)} people read, {len(expected)} expected")
     for person_id, row in rows.items():
         want = expected.get(person_id, {})
-        for name in CONTINUOUS_MEASURES + CATEGORICAL_MEASURES:
+        for name in MEASURES:
             got, raw = row.get(f"i1.{name}"), want.get(name, "")
             if not same_value(got, raw, continuous=name in CONTINUOUS_MEASURES):
                 errors.append(
@@ -275,7 +276,7 @@ def read(in_dir: Path, written_by_major: int) -> None:
     print(f"files of DuckDB {writer['duckdb']}, "
           f"read with DuckDB {duckdb.__version__}")
     errors = []
-    if int(writer["duckdb"].split(".", 1)[0]) != written_by_major:
+    if major_of(writer["duckdb"]) != written_by_major:
         errors.append(
             f"expected files of DuckDB {written_by_major}.x, "
             f"found files of DuckDB {writer['duckdb']}")
