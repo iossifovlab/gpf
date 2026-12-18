@@ -59,10 +59,13 @@ def test_register_rejects_long_bad_domain(client: Client) -> None:
         "email": "a@" + "a" * 26 + "!",
     }
 
+    start = time.perf_counter()
     response = client.post(
         url, json.dumps(data), content_type="application/json", format="json",
     )
+    elapsed = time.perf_counter() - start
 
+    assert elapsed < 1.0
     assert response.status_code == status.HTTP_400_BAD_REQUEST
     assert "Invalid email address entered." in response.json()["error_msg"]
 
@@ -100,6 +103,25 @@ def test_email_validation_rejects_long_bad_domain_fast() -> None:
 
     assert not valid
     assert elapsed < 1.0
+
+
+@pytest.mark.parametrize("email", [
+    "a@" + "a" * 20000 + "!",
+    "a@" + "a-" * 20000 + "!",
+    "a" * 50000,
+], ids=["long-domain", "long-hyphen-domain", "long-no-at"])
+def test_email_validation_rejects_very_long_email_fast(email: str) -> None:
+    start = time.perf_counter()
+    valid = is_email_valid(email)
+    elapsed = time.perf_counter() - start
+
+    assert not valid
+    assert elapsed < 1.0
+
+
+def test_email_validation_rejects_email_over_254_characters() -> None:
+    assert is_email_valid("a@" + "b" * 248 + ".com")
+    assert not is_email_valid("a@" + "b" * 249 + ".com")
 
 
 def test_password_validation() -> None:
