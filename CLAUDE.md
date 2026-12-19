@@ -811,8 +811,11 @@ string.
   --include=optional`. `npm update` also skips an optional
   transitive package, for example `mermaid` under `ngx-markdown`,
   unless you pass `--include=optional`.
-- Override `minimatch` and `brace-expansion` together, never
-  `brace-expansion` alone. `brace-expansion` 5.x exports an
+- Never move every consumer to `brace-expansion` 5.x with one
+  override. Either override `minimatch` and `brace-expansion` as
+  a matched pair (`web_e2e`), or split the `brace-expansion`
+  selector by major, so each consumer keeps a compatible version
+  (`web_ui`). `brace-expansion` 5.x exports an
   object, not a function, so minimatch 3.x to 9.x fail only on a
   brace pattern (`expand is not a function`). Pairs: minimatch
   3.x with `brace-expansion` ^1 or ^2, 5.x and 9.x with ^2,
