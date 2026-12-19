@@ -435,6 +435,18 @@ triggers after it (`gpf-web-e2e`, the integration jobs) do not
 run for that SHA. Read that stage's log before you suspect the
 commit, and re-run.
 
+A compose-stack CI job that ran many times slower than its
+neighbours, for example a `ReadTimeout` in
+`gpf-rest-client-integration`, is often a slow agent, not the
+diff. Cap the write IOPS of the backend service in a compose
+override to reproduce it: `blkio_config: {device_write_iops:
+[{path: <device of the Docker root>, rate: 20}]}`. On piglet the
+device is `/dev/dm-4`. A rate of 20 gave a 2-of-2 local repro of
+the timeout (gpf#1033); 10 is too low for the backend to get
+healthy. A missing SQLite `-wal` file proves nothing, because
+the file goes away when the last connection closes: check
+`PRAGMA journal_mode` on the live DB.
+
 ## Deferred branch deletion
 
 A delete at merge time can stop a downstream job before it runs, because the branch build starts these jobs with `wait: false` and each one reads the branch after it leaves the Jenkins queue.
@@ -793,6 +805,36 @@ string.
   for example `npx -y npm@<ci version> ci --dry-run
   --ignore-scripts` in a copy of `web_ui/package.json` and
   `web_ui/package-lock.json`, and relock with it.
+- An exact pin in `overrides` makes `npm update <pkg>` a
+  no-op: npm says "up to date" and the lock does not move. Raise
+  the pin, then run `npm install --package-lock-only
+  --include=optional`. `npm update` also skips an optional
+  transitive package, for example `mermaid` under `ngx-markdown`,
+  unless you pass `--include=optional`.
+- Never move every consumer to `brace-expansion` 5.x with one
+  override. Either override `minimatch` and `brace-expansion` as
+  a matched pair (`web_e2e`), or split the `brace-expansion`
+  selector by major, so each consumer keeps a compatible version
+  (`web_ui`). `brace-expansion` 5.x exports an
+  object, not a function, so minimatch 3.x to 9.x fail only on a
+  brace pattern (`expand is not a function`). Pairs: minimatch
+  3.x with `brace-expansion` ^1 or ^2, 5.x and 9.x with ^2,
+  10.2.6 or later with ^5. `web_ui` has minimatch 10 at the top
+  level, but cannot override `minimatch` to 10 for every consumer.
+  eslint 9 keeps a nested minimatch 3.x, because it imports a
+  default export that minimatch 9 and later do not have. So
+  `web_ui` keeps the split overrides
+  `brace-expansion@<5` and `brace-expansion@>=5`, and `web_e2e`
+  (eslint 8) can use 5.x everywhere. Smoke-test a brace pattern
+  such as `{a,b}.spec.ts`, not only a plain glob.
+- Prefer an open selector such as `pkg@<5` to an exact one such
+  as `pkg@^1.1.7`. An exact selector stops matching when a parent
+  raises its range, and the old version comes back with no
+  warning.
+- `ng lint` does not type-check the templates. `ng build` does
+  (`strictTemplates: true`), so a change to the type of an
+  `@Input()` needs `npx ng build`. Jest and `tsc --noEmit` miss
+  template errors too.
 - `npm view <pkg> version` gives the latest release, not the
   patch on your major: read `first_patched_version` from the
   alert. `web_ui/package-lock.json`,
