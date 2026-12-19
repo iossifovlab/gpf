@@ -50,6 +50,35 @@ docker run --rm -v "$PWD:/workspace" -v gpf-grr-cache:/grr-cache \
 - Iterating on one sub-guide? Running just its file still pulls the
   **whole** session-fixture chain (so it catches wiring breaks):
   `… pytest -v -s docs_e2e/tests/test_<name>.py`.
+- Changed the shared `conftest.py`, or added a sub-guide that reuses
+  the shared clone or env? Run the **whole** suite. A single-file run
+  builds the fixture chain but not the interactions over shared state:
+  on #882 the federation tests passed alone and failed in the full
+  suite, because the main chain had already imported the same study
+  into the shared clone.
+- Fetching conda artefacts from Jenkins by hand? Encode the `+` of the
+  dev version as `%2B` in the artefact URL, or `curl` writes an empty
+  file.
+
+## A red build on an unchanged gpf SHA
+
+The suite reads the **live** GRR (`prepared_instance` uses GPF's
+default GRR over HTTP, with only `GRR_CACHE_DIR` on the persistent
+volume), so it can turn red with no gpf change:
+
+- Many failures at once, most of them `DRIFT at ...rst:NNN`,
+  `KeyError` or `HTTP 404 ... not found`, are usually **one** failed
+  fetch. `prepared_instance` runs first and its `import_genotypes`
+  failure cascades. Group the failures by error with the Jenkins
+  `list_failed_tests`: one or two `FileNotFoundError: https://…/.CONTENTS.json`
+  and the rest downstream means a flaky fetch — re-run. fsspec turns
+  any HTTP error (404, reset, DNS, timeout) into `FileNotFoundError`.
+- A file that the server still has but that the GRR's `.MANIFEST` no
+  longer lists breaks a caching GRR: the cache deletes any file
+  missing from the remote manifest. Probe the file with
+  `curl -r 0-0 -D - <url>` (206 or 404, and a `last-modified` to
+  compare with the pass-to-fail window); `curl -I` answers 200 for
+  everything there.
 
 ## Strict mode (#871)
 

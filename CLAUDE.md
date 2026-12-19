@@ -210,6 +210,17 @@ wheel. If the artifact is not available, build the wheel at
 the gain `master` commit of the last green
 `iossifovlab/gain/master` build.
 
+No gpf commit gates a gain change: once a breaking gain change
+has a green gain `master` build, the next gpf build is red with
+no gpf change, and a gpf PR's own CI run tests it against the
+newest gain. When a downstream job (`gpf-web-e2e`,
+`gpf-rest-client-integration`) turns red on the same gpf SHA
+that was green before, compare the
+`dist/gain/gain_core-*.whl` artifacts of the two upstream gpf
+builds before you read the gpf diff. `gpf-web-e2e` runs only
+after the `core` stage of the gpf build passes, so a gain break
+leaves it stale and green, not red.
+
 Do not add `--no-deps` to step 3. A newer gain can add
 dependencies. On gpf#1100, `--no-deps` left out `pathspec`,
 and the test suite failed at import.
@@ -284,6 +295,14 @@ Test markers in `core/pytest.ini`: genotype storage
 
 All tests run with `PYTHONHASHSEED=0`.
 
+In a test of a guard, for example a 403 check, give each mock
+method that the unguarded path calls a concrete return value
+(`helper.get_count.return_value = 0`). A red probe or a TDD red
+step removes the guard, and the view then serializes a bare
+`Mock` into the DRF response: the process grew past 3 GB in
+19 s and was killed. Without the guard, the test must fail
+fast, not hang.
+
 The `docs_e2e/` guide-accuracy suite has its own agent guide —
 **`docs_e2e/CLAUDE.md`**. Key rule: it is container/runtime-only, so
 static checks miss fixture-wiring bugs — **always run it locally in the
@@ -313,6 +332,17 @@ cd web_api && uv run mypy --config-file mypy.ini \
 
 Config: `ruff.toml` (line-length: 80, target: py312),
 `mypy.ini` (strict, Django plugin via django-stubs).
+
+CI also runs pylint, and its quality gate turns the build
+UNSTABLE on one finding of ruff, mypy or pylint (see the
+header of the `Jenkinsfile`). Run pylint before a push, from
+the package directory, with the `pylintrc` that CI picks: the
+package's own, else the root one. For example
+`cd core && uv run pylint --rcfile=pylintrc --recursive=y gpf`.
+The gate counts messages, not the score, so a run rated
+10.00/10 can still fail it. pylint's `cyclic-import` reads
+imports inside functions too, so a lazy import does not hide a
+cycle: remove the import edge instead.
 
 **Suppress ruff with `# ruff: ignore[rule-name]`, not
 `# noqa`.** Ruff 0.16 deprecated both spellings this repo
@@ -389,6 +419,21 @@ Services defined in `docker-compose.yaml`:
 - **Apache httpd** (port 28080) — HTTP fixture server for
   `grr_http` tests; serves
   `core/tests/.test_grr/`
+
+The `apache` service has no healthcheck, so in CI the core
+tests can start before it is up. Then the build is FAILURE
+with `failCount: 0`, a low `totalCount`, and no
+`reports/core/pytest.xml` or `dist/core/*.whl`. Read
+`reports/core/network-diagnostic.txt` (it is archived on green
+builds too): apache `Up 2 seconds` next to a healthy `s3`
+marks this race. Re-run the build; do not debug the diff.
+
+The stage `Build & push prod images` pulls its base images from
+Docker Hub with no retry. A Docker Hub timeout there fails a
+build whose tests and artifacts all passed, and the downstream
+triggers after it (`gpf-web-e2e`, the integration jobs) do not
+run for that SHA. Read that stage's log before you suspect the
+commit, and re-run.
 
 ## Deferred branch deletion
 
@@ -707,4 +752,50 @@ Settings files in `web_api/gpf_web/gpf_web/`:
 - `remote_settings.py` — remote/deployed settings
 - `wgpf_settings.py` — wgpf CLI settings
 - `silk_settings.py` — Django Silk profiler
+
+`wgpf run` sets `DISABLE_PERMISSIONS = True` (`wgpf.py` and
+`wgpf_settings.py`), so anonymous requests see every dataset.
+A test of authentication or dataset permissions uses
+`wdaemanage runserver`, whose settings enforce permissions.
+
+Before you change how a setting parses an environment
+variable, read what each deployment sends:
+`gpf-infra/templates/env.j2` sends `True` or an empty string,
+`data-sfari-management/deployment/deploy-gpf.yaml` renders the
+values of its `env` block, and
+`rest_client/docker-compose-integration.yaml` sets
+`WDAE_DEBUG=true` in lower case. Work out the value before and
+after the change for each of them: a parse that looked
+backward compatible would have turned TLS on for an empty
+string.
+
+## web_ui npm dependencies
+
+- An `overrides` entry in `web_ui/package.json` can hold a
+  transitive package below its patched version. Grep
+  `overrides` for the flagged package first, and raise the
+  override rather than delete it.
+- The `@angular/*` framework packages peer-pin each other to
+  one exact version, so they move as a unit. When
+  `npm install --package-lock-only` fails with ERESOLVE on the
+  old locked nodes, delete the `node_modules/@angular/*` and
+  `node_modules/@angular-devkit/*` entries (nested ones too)
+  from `package-lock.json` and run it again; do not use
+  `--force` or `--legacy-peer-deps`. Target the newest patch
+  of the minor line: optional peers resolve to it, so an
+  older patch fails with ERESOLVE. `@angular/cdk` and
+  `@angular/material` have their own release line.
+- Dependabot locks with npm 11.5 or later, which leaves an
+  unmet optional peer out of the lock. The npm of the Node
+  image in `web_ui/Dockerfile` (`ARG NODE_VERSION`) can be
+  older and then rejects the lock at `npm ci` with
+  `Missing: <pkg> from lock file`. Check a lock with that npm,
+  for example `npx -y npm@<ci version> ci --dry-run
+  --ignore-scripts` in a copy of `web_ui/package.json` and
+  `web_ui/package-lock.json`, and relock with it.
+- `npm view <pkg> version` gives the latest release, not the
+  patch on your major: read `first_patched_version` from the
+  alert. `web_ui/package-lock.json`,
+  `web_e2e/package-lock.json` and `uv.lock` get alerts
+  separately.
 

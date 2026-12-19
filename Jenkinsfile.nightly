@@ -12,13 +12,13 @@
 //                                           a freshly seeded backend
 //                                           + Mailpit
 //   - /gpf-staging-deploy                 — wipe-and-redeploy gpf-web
-//                                           on dory (iossifovlab
-//                                           playground host) pinned
+//                                           on the staging host pooh
+//                                           (gpf.seqpipe.org) pinned
 //                                           to the master rebuild's
 //                                           BUILD_NUMBER. Gated on
 //                                           the prior three stages
 //                                           all succeeding — we will
-//                                           NOT wipe dory to install
+//                                           NOT wipe staging to install
 //                                           a known-bad build.
 //   - /gpf-python-matrix                  — core + web_api pytest under
 //                                           Python 3.12 / 3.13 / 3.14.
@@ -96,13 +96,13 @@ def zulipAlert(String status, String emoji) {
 
 pipeline {
     // builder = general build agents. dory carries the label too, so
-    // this pipeline can run on dory, which it also wipes and redeploys
-    // downstream (gpf#1660).
+    // this pipeline can run on dory (gpf#1660). The deploy it fires
+    // targets the staging host pooh, not dory.
     agent { label 'builder' }
 
     options {
         // Generous: a cold master rebuild + both integration suites
-        // + a wipe-and-redeploy on dory can comfortably reach 100
+        // + a wipe-and-redeploy of staging can comfortably reach 100
         // minutes. The python matrix runs beside the deploy and
         // takes at most 2 hours, the timeout of gpf-python-matrix
         // itself. 4 hours leaves headroom for a slow/contended night
@@ -132,7 +132,7 @@ pipeline {
                         // this nightly just validated. Without the
                         // pin, a regular master push landing during
                         // the ~100-min nightly window would race —
-                        // dory would deploy whatever :latest points
+                        // staging would deploy whatever :latest points
                         // at when the deploy stage runs, NOT what we
                         // tested.
                         env.MASTER_REBUILD_NUMBER = build(
@@ -178,7 +178,10 @@ pipeline {
         stage('Deploy, python matrix and DuckDB compat') {
             parallel {
                 stage('Deploy on dory') {
-                    // Wipes /opt/gpf-web/ on dory and redeploys the gpf-web
+                    // The stage name predates the move of staging from
+                    // dory to pooh (gpf-infra#17); gpf-staging-deploy
+                    // targets pooh (gpf.seqpipe.org).
+                    // Wipes /opt/gpf-web/ on staging and redeploys the gpf-web
                     // stack pinned to the master rebuild's BUILD_NUMBER.
                     // NOT wrapped in catchError — if the deploy itself
                     // fails after the gate passed, the nightly turns
@@ -201,7 +204,7 @@ pipeline {
                     // ABORTED gives the nightly the same result as
                     // propagate: true did, also without the FAILED alert.
                     // The deploy job has its own rescue/rollback,
-                    // so on its own internal failure dory rolls back to the
+                    // so on its own internal failure staging rolls back to the
                     // previous image automatically.
                     when {
                         expression {
