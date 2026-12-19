@@ -819,9 +819,11 @@ string.
   object, not a function, so minimatch 3.x to 9.x fail only on a
   brace pattern (`expand is not a function`). Pairs: minimatch
   3.x with `brace-expansion` ^1 or ^2, 5.x and 9.x with ^2,
-  10.2.6 or later with ^5. `web_ui` cannot take minimatch 10,
-  because eslint 9 imports a default export that minimatch 9
-  and later do not have. So `web_ui` keeps the split overrides
+  10.2.6 or later with ^5. `web_ui` has minimatch 10 at the top
+  level, but cannot override `minimatch` to 10 for every consumer.
+  eslint 9 keeps a nested minimatch 3.x, because it imports a
+  default export that minimatch 9 and later do not have. So
+  `web_ui` keeps the split overrides
   `brace-expansion@<5` and `brace-expansion@>=5`, and `web_e2e`
   (eslint 8) can use 5.x everywhere. Smoke-test a brace pattern
   such as `{a,b}.spec.ts`, not only a plain glob.
