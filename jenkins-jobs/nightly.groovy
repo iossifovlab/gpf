@@ -7,7 +7,7 @@
 // the integration suites (gpf-federation-integration +
 // gpf-rest-client-integration) unconditionally, then — if all
 // three pass — fires gpf-staging-deploy (gpf-infra-owned) to
-// destroy+redeploy gpf-web on dory pinned to the rebuilt
+// destroy+redeploy gpf-web on the staging host pooh pinned to the rebuilt
 // BUILD_NUMBER.
 //
 // tb-7e7: cron MUST live in this DSL, not in Jenkinsfile.nightly.

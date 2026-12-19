@@ -11,9 +11,9 @@
 // BRANCH_NAME master; can also be run on demand against a branch.
 // The job tests the head of BRANCH_NAME, not a pinned commit.
 //
-// gpf-nightly calls this job beside the dory deploy, with
+// gpf-nightly calls this job beside the staging deploy, with
 // `propagate: false` (iossifovlab/gain#2385, decision 5): a red
-// matrix does not block the nightly deploy on dory. The job
+// matrix does not block the nightly deploy of staging. The job
 // therefore sends its own Zulip alert on a failed, unstable or
 // aborted run (topic: nightly), the same topic as the
 // orchestrator. The job aborts a run after 2 hours.
