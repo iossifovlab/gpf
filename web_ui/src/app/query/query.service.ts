@@ -64,22 +64,27 @@ export class QueryService {
     }
     this.streamingStartSubject.next(true);
 
-    this.oboeInstance = oboe({
+    // Each callback acts only while its own stream is the current one. A
+    // cancelled stream can still deliver node(), done() or fail(), also
+    // after the next stream started; a null check alone would let it add
+    // rows to the next stream or finish it (#1673).
+    const instance: oboe.Instance = oboe({
       url: `${environment.apiPath}${url}`,
       method: 'POST',
       headers: headers,
       body: filter,
       withCredentials: true
     }).node('!.*', data => {
+      if (this.oboeInstance !== instance) {
+        return;
+      }
       this.streamingUpdateSubject.next(true);
       this.streamingSubject.next(data);
     }).done(() => {
-      // Post-cancel re-emit guard (tb-nzf): cancelStreamPost() nulls
-      // oboeInstance, but oboe's done() callback may still fire (the
-      // abort doesn't model network completion in the stub, and a real
-      // race can deliver done after abort). Bail before re-emitting to
-      // subscribers who already saw the cancellation.
-      if (this.oboeInstance === null) {
+      // Post-cancel re-emit guard (tb-nzf): oboe's done() callback may
+      // still fire after an abort. Bail before re-emitting to subscribers
+      // who already saw the cancellation.
+      if (this.oboeInstance !== instance) {
         return;
       }
       this.streamingFinishedSubject.next(true);
@@ -90,7 +95,7 @@ export class QueryService {
       this.oboeInstance = null;
     }).fail(error => {
       // Post-cancel re-emit guard (tb-nzf): see done() above.
-      if (this.oboeInstance === null) {
+      if (this.oboeInstance !== instance) {
         return;
       }
       console.warn('oboejs encountered a fail event while streaming');
@@ -99,6 +104,7 @@ export class QueryService {
       this.streamingSubject.next(null);
       this.oboeInstance = null;
     });
+    this.oboeInstance = instance;
 
     return this.streamingSubject;
   }
@@ -160,6 +166,11 @@ export class QueryService {
     const genotypePreviewVariantsArray = new GenotypePreviewVariantsArray();
     const queryFilter: QueryFilter = { ...filter, maxVariantsCount: maxVariantsCount };
 
+    // Replace the previous query now, not after the genome arrives: its
+    // stream can end inside the genome wait, and its done() must not
+    // finish or cancel this query (#1673).
+    this.cancelStreamPost();
+    this.familyVariantsSubscription?.unsubscribe();
     this.familyVariantsSubscription = this.instanceService.getGenome().pipe(
       take(1),
       mergeMap(genome =>
