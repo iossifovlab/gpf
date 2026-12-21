@@ -66,7 +66,7 @@ export class DatasetDescriptionComponent implements OnInit {
       if (regexp.test(paragraphs[0])) {
         result = paragraphs[0].replace(regexp, '');
       } else {
-        result = paragraphs[1];
+        result = paragraphs[1] ?? '';
       }
     } else {
       result = paragraphs[0];
