@@ -6,6 +6,8 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AbstractUser, Group
 from django.core.management import call_command
 from django.test import TestCase
+import pytest
+from pytest import CaptureFixture
 
 from users_api.management.commands.export_base import ExportUsersBase
 
@@ -64,3 +66,24 @@ class UsersApiCommandsTests(TestCase):
             assert second_user.is_active is True
             assert second_user.is_staff is True  # pyright: ignore
             assert len(second_user.groups.all()) == 2  # pyright: ignore
+
+
+@pytest.mark.django_db
+def test_users_show(capsys: CaptureFixture[str]) -> None:
+    # pylint: disable=invalid-name
+    User = get_user_model()
+    user = User.objects.create_user(  # pyright: ignore
+        "shefa@test.abv",
+        name="shf",
+        password="verysecret",  # ruff: ignore[hardcoded-password-func-arg]
+    )
+    user.groups.add(Group.objects.create(name="testgroup"))
+
+    call_command("users_show", "shefa@test.abv")
+    captured = capsys.readouterr()
+
+    assert "shefa@test.abv" in captured.out
+    assert "shf" in captured.out
+    assert "testgroup" in captured.out
+    assert "password" not in captured.out.lower()
+    assert user.password not in captured.out
