@@ -2,9 +2,11 @@
 import tempfile
 from typing import cast
 
+import pytest
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AbstractUser, Group
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import TestCase
 
 from users_api.management.commands.export_base import ExportUsersBase
@@ -64,3 +66,34 @@ class UsersApiCommandsTests(TestCase):
             assert second_user.is_active is True
             assert second_user.is_staff is True  # pyright: ignore
             assert len(second_user.groups.all()) == 2  # pyright: ignore
+
+
+def test_users_show_prints_user_without_password(
+    db: None,  # ruff: ignore[unused-function-argument]
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # pylint: disable=invalid-name
+    User = get_user_model()
+    user = User.objects.create_user(  # pyright: ignore
+        "show@test.abv", name="show user",
+        password="verysecret",  # ruff: ignore[hardcoded-password-func-arg]
+    )
+    user.groups.add(Group.objects.create(name="showgroup"))
+
+    call_command("users_show", "show@test.abv")
+
+    output = capsys.readouterr().out
+    assert "show@test.abv" in output
+    assert "show user" in output
+    assert "showgroup" in output
+    assert not any(
+        line.startswith("password:") for line in output.splitlines()
+    )
+    assert user.password not in output
+
+
+def test_users_show_missing_user(
+    db: None,  # ruff: ignore[unused-function-argument]
+) -> None:
+    with pytest.raises(CommandError, match="User not found"):
+        call_command("users_show", "missing@example.com")
