@@ -40,6 +40,11 @@ MOVED_BLOCKS = (
 )
 
 
+def pointer_line(name: str) -> str:
+    """Return the pointer line of the guide to ``docs/agents/<name>``."""
+    return f"Read `{AGENTS_DOCS}/{name}`."
+
+
 def guide_size_error(path: pathlib.Path) -> str | None:
     """Return an error when the file at ``path`` is over the size cap.
 
@@ -74,7 +79,7 @@ def pointer_errors(guide_text: str, repo_root: pathlib.Path) -> list[str]:
     errors = []
     blocks = _important_blocks(guide_text)
     for condition, name in MOVED_BLOCKS:
-        pointer = f"Read `{AGENTS_DOCS}/{name}`."
+        pointer = pointer_line(name)
         if blocks.get(condition) != pointer:
             errors.append(
                 f'the block <important if="{condition}"> does not hold '
@@ -93,7 +98,7 @@ def pointer_errors(guide_text: str, repo_root: pathlib.Path) -> list[str]:
 def _pointer_block(condition: str, name: str) -> str:
     return (
         f'<important if="{condition}">\n\n'
-        f"Read `{AGENTS_DOCS}/{name}`.\n</important>\n")
+        f"{pointer_line(name)}\n</important>\n")
 
 
 def _write_agents_docs(repo_root: pathlib.Path) -> None:
@@ -113,7 +118,7 @@ def test_pointer_check_rejects_a_guide_without_one_pointer(
 
     assert errors == [
         (f'the block <important if="{MOVED_BLOCKS[0][0]}"> does not hold '
-         f"exactly the line Read `{AGENTS_DOCS}/{MOVED_BLOCKS[0][1]}`."),
+         f"exactly the line {pointer_line(MOVED_BLOCKS[0][1])}"),
     ]
 
 
