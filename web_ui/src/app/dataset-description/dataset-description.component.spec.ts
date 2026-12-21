@@ -195,6 +195,10 @@ describe('DatasetDescriptionComponent', () => {
     expect(component.getFirstParagraph(description)).toBe('line one line two line three');
   });
 
+  it('should return an empty summary for a title with no second paragraph', () => {
+    expect(component.getFirstParagraph('# Title\nmore text')).toBe('');
+  });
+
   it('should write description', () => {
     const writeDatasetDescriptionSpy = jest.spyOn(datasetsServiceMock, 'writeDatasetDescription');
 
