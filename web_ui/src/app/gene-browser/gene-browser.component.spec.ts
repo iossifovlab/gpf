@@ -15,7 +15,7 @@ import { NgbModule } from '@ng-bootstrap/ng-bootstrap';
 import { SummaryAllelesArray, SummaryAllelesFilter } from './summary-variants';
 import { GenePlotComponent } from 'app/gene-plot/gene-plot.component';
 import { GenotypePreviewTableComponent } from 'app/genotype-preview-table/genotype-preview-table.component';
-import { APP_BASE_HREF } from '@angular/common';
+import { APP_BASE_HREF, Location } from '@angular/common';
 import { HttpResponse, provideHttpClient } from '@angular/common/http';
 import { DatasetsTreeService } from 'app/datasets/datasets-tree.service';
 import {
@@ -74,11 +74,9 @@ class MockQueryService {
 
   public streamingStartSubject = new Subject();
   public streamingFinishedSubject = new Subject();
-  public summaryStreamingFinishedSubject = new Subject();
 
   public ngOnInit(): void {
     this.streamingFinishedSubject.next([]);
-    this.summaryStreamingFinishedSubject.next([]);
   }
 
   public cancelStreamPost(): void {
@@ -324,13 +322,19 @@ describe('GeneBrowserComponent', () => {
     expect(cancelSpy).toHaveBeenCalledTimes(1);
   });
 
-  it.skip('should cancel request on loading service interrupt', () => {
-    const spyOnSummaryVariants = jest.spyOn(mockQueryService, 'getSummaryVariants');
-    const spyOnCancelSummaryPost = jest.spyOn(mockQueryService, 'cancelStreamPost');
-    component.submitGeneRequest('CHD8');
-    expect(spyOnSummaryVariants).toHaveBeenCalledTimes(1);
+  it('should cancel family variants, stop loading and reset url on loading service interrupt', () => {
+    const cancelSpy = jest.spyOn(mockQueryService, 'cancelStreamPost');
+    const stopSpy = jest.spyOn(loadingService, 'setLoadingStop');
+    const replaceStateSpy = jest.spyOn(TestBed.inject(Location), 'replaceState');
+    const interruptSpy = jest.fn();
+    component['interruptSummaryVariants$'].subscribe(interruptSpy);
+    component['selectedDatasetId'] = 'interruptDatasetId';
+
     loadingService.interruptEvent.emit(true);
-    expect(spyOnSummaryVariants).toHaveBeenCalledTimes(1);
-    expect(spyOnCancelSummaryPost).toHaveBeenCalledTimes(1);
+
+    expect(cancelSpy).toHaveBeenCalledTimes(1);
+    expect(stopSpy).toHaveBeenCalledTimes(1);
+    expect(replaceStateSpy).toHaveBeenCalledWith('datasets/interruptDatasetId/gene-browser');
+    expect(interruptSpy).toHaveBeenCalledTimes(1);
   });
 });

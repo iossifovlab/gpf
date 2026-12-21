@@ -152,7 +152,6 @@ export class GeneBrowserComponent implements OnInit, OnDestroy {
 
     this.loadingService.interruptEvent.subscribe(() => {
       this.queryService.cancelStreamPost();
-      this.queryService.cancelSummaryStreamPost();
       this.loadingService.setLoadingStop();
       this.location.replaceState(`datasets/${this.selectedDatasetId}/gene-browser`);
       this.interruptSummaryVariants$.next(true);
