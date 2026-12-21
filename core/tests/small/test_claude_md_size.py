@@ -130,6 +130,19 @@ def test_pointer_check_rejects_a_pointer_to_a_missing_file(
     assert errors == [f"{AGENTS_DOCS}/{missing} does not exist"]
 
 
+def test_pointer_check_rejects_an_orphan_file(
+    tmp_path: pathlib.Path,
+) -> None:
+    _write_agents_docs(tmp_path)
+    (tmp_path / AGENTS_DOCS / "orphan.md").write_text(
+        "## An orphan block\n", encoding="utf-8")
+    guide = "\n".join(starmap(_pointer_block, MOVED_BLOCKS))
+
+    errors = pointer_errors(guide, tmp_path)
+
+    assert errors == [f"no pointer names {AGENTS_DOCS}/orphan.md"]
+
+
 def test_claude_md_is_within_the_size_cap() -> None:
     assert guide_size_error(GUIDE) is None
 
@@ -145,3 +158,12 @@ def test_size_check_rejects_a_file_over_the_cap(
     guide.write_bytes(b"x" * (MAX_GUIDE_BYTES + 1))
 
     assert guide_size_error(guide) is not None
+
+
+def test_size_check_accepts_a_file_at_the_cap(
+    tmp_path: pathlib.Path,
+) -> None:
+    guide = tmp_path / "CLAUDE.md"
+    guide.write_bytes(b"x" * MAX_GUIDE_BYTES)
+
+    assert guide_size_error(guide) is None
