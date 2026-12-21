@@ -74,7 +74,7 @@ def test_users_show_prints_user_without_password(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     user_model = get_user_model()
-    user = user_model.objects.create_user(  # pyright: ignore
+    user = user_model.objects.create_user(
         "show@test.abv", name="show user",
         password=secrets.token_urlsafe(),
     )
