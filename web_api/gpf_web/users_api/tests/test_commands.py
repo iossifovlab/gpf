@@ -1,4 +1,5 @@
 # pylint: disable=W0621,C0114,C0116,W0212,W0613,missing-class-docstring
+import secrets
 import tempfile
 from typing import cast
 
@@ -68,15 +69,14 @@ class UsersApiCommandsTests(TestCase):
             assert len(second_user.groups.all()) == 2  # pyright: ignore
 
 
+@pytest.mark.usefixtures("db")
 def test_users_show_prints_user_without_password(
-    db: None,  # ruff: ignore[unused-function-argument]
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    # pylint: disable=invalid-name
-    User = get_user_model()
-    user = User.objects.create_user(  # pyright: ignore
+    user_model = get_user_model()
+    user = user_model.objects.create_user(  # pyright: ignore
         "show@test.abv", name="show user",
-        password="verysecret",  # ruff: ignore[hardcoded-password-func-arg]
+        password=secrets.token_urlsafe(),
     )
     user.groups.add(Group.objects.create(name="showgroup"))
 
@@ -92,8 +92,7 @@ def test_users_show_prints_user_without_password(
     assert user.password not in output
 
 
-def test_users_show_missing_user(
-    db: None,  # ruff: ignore[unused-function-argument]
-) -> None:
+@pytest.mark.usefixtures("db")
+def test_users_show_missing_user() -> None:
     with pytest.raises(CommandError, match="User not found"):
         call_command("users_show", "missing@example.com")
