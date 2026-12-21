@@ -189,6 +189,16 @@ describe('DatasetDescriptionComponent', () => {
       'NYGC generated the whole-genome data from DNA extracted from whole blood.');
   });
 
+  it('should replace every newline of the first paragraph with a space', () => {
+    const description = 'line one\nline two\nline three\n\nsecond paragraph';
+
+    expect(component.getFirstParagraph(description)).toBe('line one line two line three');
+  });
+
+  it('should return an empty summary for a title with no second paragraph', () => {
+    expect(component.getFirstParagraph('# Title\nmore text')).toBe('');
+  });
+
   it('should write description', () => {
     const writeDatasetDescriptionSpy = jest.spyOn(datasetsServiceMock, 'writeDatasetDescription');
 
