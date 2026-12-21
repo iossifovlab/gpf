@@ -112,6 +112,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 # tests/small/test_mypy_guides_match_jenkinsfile.py holds the mypy
 # commands in CLAUDE.md and README.md to the mypyTarget values in the
 # Jenkinsfile and hard-fails when any of the three files is missing.
+# tests/small/test_claude_md_size.py reads CLAUDE.md and docs/agents/,
+# and hard-fails when CLAUDE.md is missing.
 COPY environment.yml dev-environment.yml ./
 COPY scripts/conda_env.py ./scripts/
 COPY scripts/benchmark_dae_transmitted.py scripts/benchmark_dae_transmitted.json ./scripts/
@@ -123,6 +125,7 @@ COPY scripts/gain_wheel_version.sh ./scripts/
 # tests/small/test_crap_churn.py fail when it is missing (#1187).
 COPY scripts/crap_report_html.py ./scripts/
 COPY Jenkinsfile CLAUDE.md README.md ./
+COPY docs/agents/ ./docs/agents/
 # tests/small/test_duckdb_compat_channels.py holds the channels of the
 # DuckDB compat job to environment.yml and fails when the file is missing.
 COPY Jenkinsfile.duckdb-compat ./
