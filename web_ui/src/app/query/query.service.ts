@@ -34,13 +34,10 @@ export class QueryService {
   private readonly headers = new HttpHeaders({ 'Content-Type': 'application/json' });
 
   private oboeInstance: oboe.Instance | null = null;
-  private summaryOboeInstance: oboe.Instance | null = null;
   public streamingSubject = new Subject<unknown>();
-  public summaryStreamingSubject = new Subject<object>();
   public streamingStartSubject = new Subject<boolean>();
   public streamingUpdateSubject = new Subject<boolean>();
   public streamingFinishedSubject = new Subject<boolean>();
-  public summaryStreamingFinishedSubject = new Subject<boolean>();
 
   private familyVariantsSubscription: Subscription | null = null;
 
@@ -107,56 +104,6 @@ export class QueryService {
     this.oboeInstance = instance;
 
     return this.streamingSubject;
-  }
-
-  public cancelSummaryStreamPost(): void {
-    if (this.summaryOboeInstance !== null) {
-      this.summaryOboeInstance.abort();
-      this.summaryOboeInstance = null;
-    }
-  }
-
-  public summaryStreamPost(url: string, filter: QueryFilter): Subject<object> {
-    this.cancelSummaryStreamPost();
-
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (this.authService.accessToken !== '') {
-      headers['Authorization'] = `Bearer ${this.authService.accessToken}`;
-    }
-
-    this.summaryOboeInstance = oboe({
-      url: `${environment.apiPath}${url}`,
-      method: 'POST',
-      headers: headers,
-      body: filter,
-      withCredentials: true
-    }).node('!.*', data => {
-      this.summaryStreamingSubject.next(data as object);
-    }).done(() => {
-      // Post-cancel re-emit guard (tb-nzf): mirror streamPost.done().
-      if (this.summaryOboeInstance === null) {
-        return;
-      }
-      this.summaryStreamingFinishedSubject.next(true);
-      this.summaryStreamingSubject.next(null);
-      // Symmetry with streamPost.done() (tb-25g): clear the instance
-      // handle so isSummaryStreamingActive() (when added) returns false
-      // after a normal completion, not just after explicit cancel.
-      this.summaryOboeInstance = null;
-    }).fail(error => {
-      // Post-cancel re-emit guard (tb-nzf): mirror streamPost.fail().
-      if (this.summaryOboeInstance === null) {
-        return;
-      }
-      console.warn('oboejs encountered a fail event while streaming');
-      console.error(error);
-      this.summaryStreamingFinishedSubject.next(true);
-      this.summaryStreamingSubject.next(null);
-      // Symmetry with streamPost.fail() (tb-25g).
-      this.summaryOboeInstance = null;
-    });
-
-    return this.summaryStreamingSubject;
   }
 
   public getGenotypePreviewVariantsByFilter(

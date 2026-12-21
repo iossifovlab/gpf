@@ -158,13 +158,12 @@ const datasetMock = new Dataset(
 describe('QueryService', () => {
   let service: QueryService;
 
-  // Hoisted from streamPost / summaryStreamPost lifecycle describes (C4):
+  // Hoisted from the streamPost lifecycle describe (C4):
   // pulls the Nth argument of the Mth call out of a jest.Mock without
   // tripping @typescript-eslint/no-unsafe-member-access. The mock-call
   // tuple is typed as `unknown[]` in jest, but `mock.calls` itself is
-  // `any[][]` — this helper localises that cast. Visible to all three
-  // lifecycle blocks (streamPost / summaryStreamPost /
-  // getGenotypePreviewVariantsByFilter).
+  // `any[][]` — this helper localises that cast. Visible to both
+  // lifecycle blocks (streamPost / getGenotypePreviewVariantsByFilter).
   const getCallArg = (mock: jest.Mock, callIdx: number, argIdx = 0): unknown => {
     const calls = mock.mock.calls as unknown[][];
     return calls[callIdx][argIdx];
@@ -315,19 +314,6 @@ describe('QueryService', () => {
 
     expect(oboeInstanceSpy).toHaveBeenCalledWith();
     expect(service['oboeInstance']).toBeNull();
-  });
-
-  it('should cancel summary streaming', () => {
-    service['summaryOboeInstance'] = {
-      url: 'url',
-      abort: (): void => {}
-    } as unknown as typeof service['summaryOboeInstance'];
-
-    const summaryOboeInstanceSpy = jest.spyOn(service['summaryOboeInstance'], 'abort');
-    service.cancelSummaryStreamPost();
-
-    expect(summaryOboeInstanceSpy).toHaveBeenCalledWith();
-    expect(service['summaryOboeInstance']).toBeNull();
   });
 
   it('makeOboeStub captures callbacks for later invocation (smoke)', () => {
@@ -549,193 +535,6 @@ describe('QueryService', () => {
       expect(service.isStreamingActive()).toBe(true);
       service.cancelStreamPost();
       expect(service.isStreamingActive()).toBe(false);
-    });
-  });
-
-  describe('summaryStreamPost lifecycle', () => {
-    let oboe: ReturnType<typeof makeOboeStub>;
-
-    beforeEach(() => {
-      oboe = makeOboeStub();
-      // AuthService.accessToken is a getter returning `this.authToken || ''`.
-      // Default to empty so we don't accidentally smuggle an Authorization
-      // header into the non-token tests; specific tests below override the
-      // backing field as needed.
-      service['authService']['authToken'] = null;
-    });
-
-    it('happy path: per-node updates + null sentinel; no streamingStartSubject emit', () => {
-      // streamingStartSubject must NOT fire — this is the key behavioural
-      // diff from streamPost. Easy to silently regress, so spy on it.
-      const startSpy = jest.fn();
-      const dataSpy = jest.fn();
-      const finishedSpy = jest.fn();
-
-      service.streamingStartSubject.subscribe(startSpy);
-      service.summaryStreamingSubject.subscribe(dataSpy);
-      service.summaryStreamingFinishedSubject.subscribe(finishedSpy);
-
-      const filter = { foo: 'bar' };
-      service.summaryStreamPost('test/url', filter);
-
-      expect(oboe.instance).toHaveBeenCalledTimes(1);
-      const opts = getCallArg(oboe.instance, 0) as Record<string, unknown>;
-      expect(opts).toStrictEqual(expect.objectContaining({
-        url: `${'http://localhost:8000/api/v3/'}test/url`,
-        method: 'POST',
-        body: filter,
-        withCredentials: true,
-      }));
-      expect((opts.headers as Record<string, string>)['Content-Type'])
-        .toBe('application/json');
-
-      const cb = oboe.latest();
-      cb.node?.({ x: 1 });
-      cb.node?.({ x: 2 });
-
-      expect(dataSpy).toHaveBeenCalledTimes(2);
-      expect(dataSpy).toHaveBeenNthCalledWith(1, { x: 1 });
-      expect(dataSpy).toHaveBeenNthCalledWith(2, { x: 2 });
-
-      cb.done?.();
-
-      expect(finishedSpy).toHaveBeenCalledTimes(1);
-      expect(finishedSpy).toHaveBeenCalledWith(true);
-      // After done(): the null sentinel is the last value emitted on
-      // summaryStreamingSubject (3rd overall, after the 2 nodes).
-      expect(dataSpy).toHaveBeenCalledTimes(3);
-      expect(dataSpy).toHaveBeenLastCalledWith(null);
-      // After tb-25g: summaryStreamPost.done() now clears
-      // summaryOboeInstance, mirroring streamPost.done(). Both paths
-      // (normal completion, explicit cancel) leave the instance handle
-      // null when streaming ends.
-      expect(service['summaryOboeInstance']).toBeNull();
-
-      // streamingStartSubject MUST NOT have fired — summaryStreamPost has
-      // no `streamingStartSubject.next(true)` (unlike streamPost).
-      expect(startSpy).not.toHaveBeenCalled();
-    });
-
-    it('empty stream: emits finished THEN null sentinel (order matters)', () => {
-      // Capture order across BOTH subjects by tagging events as they arrive.
-      const events: Array<{ subject: string; value: unknown }> = [];
-      service.summaryStreamingFinishedSubject.subscribe(value =>
-        events.push({ subject: 'finished', value: value })
-      );
-      service.summaryStreamingSubject.subscribe(value =>
-        events.push({ subject: 'data', value: value })
-      );
-
-      service.summaryStreamPost('test/url', { foo: 'bar' });
-      const cb = oboe.latest();
-      // No cb.node?.(...) — empty stream.
-      cb.done?.();
-
-      expect(events).toStrictEqual([
-        { subject: 'finished', value: true },
-        { subject: 'data', value: null },
-      ]);
-      // After tb-25g: done() clears summaryOboeInstance (see happy-path
-      // test for the symmetric assertion).
-      expect(service['summaryOboeInstance']).toBeNull();
-    });
-
-    it('failure path: logs warn/error, emits finished + null; clears summaryOboeInstance (tb-25g)', () => {
-      const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
-      const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
-
-      const finishedSpy = jest.fn();
-      const dataSpy = jest.fn();
-      service.summaryStreamingFinishedSubject.subscribe(finishedSpy);
-      service.summaryStreamingSubject.subscribe(dataSpy);
-
-      service.summaryStreamPost('test/url', { foo: 'bar' });
-      const cb = oboe.latest();
-      const err = new Error('boom');
-      cb.fail?.(err);
-
-      expect(warnSpy).toHaveBeenCalledTimes(1);
-      expect(errorSpy).toHaveBeenCalledTimes(1);
-      expect(errorSpy).toHaveBeenCalledWith(err);
-      expect(finishedSpy).toHaveBeenCalledTimes(1);
-      expect(finishedSpy).toHaveBeenCalledWith(true);
-      expect(dataSpy).toHaveBeenCalledTimes(1);
-      expect(dataSpy).toHaveBeenCalledWith(null);
-      // After tb-25g: fail() clears summaryOboeInstance (mirrors
-      // streamPost.fail()).
-      expect(service['summaryOboeInstance']).toBeNull();
-
-      warnSpy.mockRestore();
-      errorSpy.mockRestore();
-    });
-
-    it('cancel mid-stream: aborts + clears instance; subsequent done() is suppressed by the abort-aware guard (tb-nzf)', () => {
-      const finishedSpy = jest.fn();
-      const dataSpy = jest.fn();
-      service.summaryStreamingFinishedSubject.subscribe(finishedSpy);
-      service.summaryStreamingSubject.subscribe(dataSpy);
-
-      service.summaryStreamPost('test/url', { foo: 'bar' });
-      const cb = oboe.latest();
-
-      service.cancelSummaryStreamPost();
-
-      expect(cb.abort).toHaveBeenCalledTimes(1);
-      expect(service['summaryOboeInstance']).toBeNull();
-
-      // Snapshot pre-done emission counts so we can detect any post-done
-      // emissions deterministically.
-      const finishedBefore = finishedSpy.mock.calls.length;
-      const dataBefore = dataSpy.mock.calls.length;
-
-      // oboe (at the JS layer) doesn't know it was aborted. After tb-nzf,
-      // summaryStreamPost.done() bails when summaryOboeInstance === null,
-      // so subscribers who already saw the cancellation are NOT
-      // re-emitted to (mirrors the streamPost cancel test).
-      cb.done?.();
-
-      expect(finishedSpy.mock.calls).toHaveLength(finishedBefore);
-      expect(dataSpy.mock.calls).toHaveLength(dataBefore);
-      expect(service['summaryOboeInstance']).toBeNull();
-    });
-
-    it('double-submit: second summaryStreamPost aborts the first; oboe.latest() points to the second call', () => {
-      service.summaryStreamPost('first/url', { call: 1 });
-      const firstCb = oboe.latest();
-
-      service.summaryStreamPost('second/url', { call: 2 });
-      const secondCb = oboe.latest();
-
-      expect(oboe.instance).toHaveBeenCalledTimes(2);
-      expect(firstCb.abort).toHaveBeenCalledTimes(1);
-      // Latest is genuinely the SECOND call (different captured object).
-      expect(secondCb).not.toBe(firstCb);
-      // And the second oboe(opts) carried the second filter.
-      const secondOpts = getCallArg(oboe.instance, 1) as Record<string, unknown>;
-      expect(secondOpts.body).toStrictEqual({ call: 2 });
-      expect(secondOpts.url).toBe(`${'http://localhost:8000/api/v3/'}second/url`);
-    });
-
-    it('auth header — token present: opts.headers.Authorization === "Bearer <token>"', () => {
-      // accessToken getter reads `this.authToken || ''`.
-      service['authService']['authToken'] = 'tok-summary';
-
-      service.summaryStreamPost('test/url', { foo: 'bar' });
-
-      const opts = getCallArg(oboe.instance, 0) as { headers: Record<string, string> };
-      expect(opts.headers.Authorization).toBe('Bearer tok-summary');
-      expect(opts.headers['Content-Type']).toBe('application/json');
-    });
-
-    it('auth header — token empty: opts.headers has no Authorization key', () => {
-      // Default beforeEach sets authToken = null → accessToken returns ''.
-      service.summaryStreamPost('test/url', { foo: 'bar' });
-
-      const opts = getCallArg(oboe.instance, 0) as { headers: Record<string, string> };
-      // No Authorization header should be present at all.
-      expect('Authorization' in opts.headers).toBe(false);
-      expect(opts.headers.Authorization).toBeUndefined();
-      expect(opts.headers['Content-Type']).toBe('application/json');
     });
   });
 
