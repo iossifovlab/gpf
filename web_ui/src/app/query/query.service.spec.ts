@@ -11,7 +11,7 @@ import { QueryService } from './query.service';
 import { RouterModule } from '@angular/router';
 import { APP_BASE_HREF } from '@angular/common';
 import { HttpClient, provideHttpClient } from '@angular/common/http';
-import { lastValueFrom, of, take } from 'rxjs';
+import { lastValueFrom, of, Subject, take } from 'rxjs';
 import {
   Column,
   Dataset,
@@ -862,6 +862,117 @@ describe('QueryService', () => {
 
       expect(result.genotypePreviews).toHaveLength(1);
       expect(result.getVariantsCountFormatted(12)).toBe('1 variant selected');
+    });
+    describe('two queries in a row (#1673)', () => {
+      // The gene browser starts a new query on each filter change. The new
+      // query waits for getGenome() before it streams, so the stream of the
+      // previous query can end inside that wait.
+      const filter2 = { ...filter, effectTypes: ['nonsense'] };
+      let finishedSpy: jest.Mock;
+
+      beforeEach(() => {
+        finishedSpy = jest.fn();
+        service.streamingFinishedSubject.subscribe(finishedSpy);
+      });
+
+      const holdSecondGenome = (): Subject<string> => {
+        const genome2 = new Subject<string>();
+        jest.spyOn(service['instanceService'], 'getGenome')
+          .mockReturnValueOnce(of('hg38'))
+          .mockReturnValueOnce(genome2);
+        return genome2;
+      };
+
+      it('stale done during the genome wait does not finish or cancel the next query', () => {
+        const genome2 = holdSecondGenome();
+        service.getGenotypePreviewVariantsByFilter(datasetMock, filter, 12);
+        const query1 = oboe.latest();
+        service.getGenotypePreviewVariantsByFilter(datasetMock, filter2, 12);
+
+        query1.done?.();
+        genome2.next('hg38');
+
+        expect(finishedSpy).not.toHaveBeenCalled();
+        expect(oboe.instance).toHaveBeenCalledTimes(2);
+        const opts = getCallArg(oboe.instance, 1) as { body: Record<string, unknown> };
+        expect(opts.body).toStrictEqual({ ...filter2, maxVariantsCount: 12 });
+      });
+
+      it('stale fail during the genome wait does not finish or cancel the next query', () => {
+        const genome2 = holdSecondGenome();
+        jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+        jest.spyOn(console, 'error').mockImplementation(() => undefined);
+        service.getGenotypePreviewVariantsByFilter(datasetMock, filter, 12);
+        const query1 = oboe.latest();
+        service.getGenotypePreviewVariantsByFilter(datasetMock, filter2, 12);
+
+        query1.fail?.(new Error('network'));
+        genome2.next('hg38');
+
+        expect(finishedSpy).not.toHaveBeenCalled();
+        expect(oboe.instance).toHaveBeenCalledTimes(2);
+      });
+
+      it('stale callback after the next stream started touches nothing', () => {
+        jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+        jest.spyOn(console, 'error').mockImplementation(() => undefined);
+        const dataSpy = jest.fn();
+        service.streamingSubject.subscribe(dataSpy);
+        service.getGenotypePreviewVariantsByFilter(datasetMock, filter, 12);
+        const query1 = oboe.latest();
+        service.getGenotypePreviewVariantsByFilter(datasetMock, filter2, 12);
+        const query2 = oboe.latest();
+
+        query1.done?.();
+        query1.fail?.(new Error('network'));
+
+        expect(oboe.instance).toHaveBeenCalledTimes(2);
+        expect(finishedSpy).not.toHaveBeenCalled();
+        expect(dataSpy).not.toHaveBeenCalled();
+        expect(service.isStreamingActive()).toBe(true);
+
+        query2.done?.();
+
+        expect(finishedSpy).toHaveBeenCalledTimes(1);
+        expect(dataSpy).toHaveBeenCalledTimes(1);
+        expect(dataSpy).toHaveBeenCalledWith(null);
+      });
+
+      it('rows reach only the newest query', () => {
+        const callback1 = jest.fn();
+        const callback2 = jest.fn();
+        const result1 = service.getGenotypePreviewVariantsByFilter(datasetMock, filter, 12, callback1);
+        const query1 = oboe.latest();
+        const result2 = service.getGenotypePreviewVariantsByFilter(datasetMock, filter2, 12, callback2);
+        const query2 = oboe.latest();
+
+        query1.node?.(['old-s1', 'old-s2', 'old-s3']);
+        query2.node?.(['new-s1', 'new-s2', 'new-s3']);
+        query2.done?.();
+
+        expect(callback1).not.toHaveBeenCalled();
+        expect(result1.genotypePreviews).toHaveLength(0);
+        expect(result2.genotypePreviews).toHaveLength(1);
+        expect(callback2).toHaveBeenCalledTimes(2);
+      });
+
+      it('late genome of a replaced query starts no stream', () => {
+        const genome1 = new Subject<string>();
+        jest.spyOn(service['instanceService'], 'getGenome')
+          .mockReturnValueOnce(genome1)
+          .mockReturnValueOnce(of('hg38'));
+        service.getGenotypePreviewVariantsByFilter(datasetMock, filter, 12);
+        const result2 = service.getGenotypePreviewVariantsByFilter(datasetMock, filter2, 12);
+        const query2 = oboe.latest();
+
+        genome1.next('hg38');
+        query2.node?.(['new-s1', 'new-s2', 'new-s3']);
+
+        expect(oboe.instance).toHaveBeenCalledTimes(1);
+        const opts = getCallArg(oboe.instance, 0) as { body: Record<string, unknown> };
+        expect(opts.body).toStrictEqual({ ...filter2, maxVariantsCount: 12 });
+        expect(result2.genotypePreviews).toHaveLength(1);
+      });
     });
   });
 });
