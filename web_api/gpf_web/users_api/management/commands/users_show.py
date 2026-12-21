@@ -29,8 +29,7 @@ class Command(BaseCommand, ExportUsersBase):
             print(
                 f"User email: {user.email}\n"
                 f"name: {user.name}\n"
-                f"groups: {groups}\n"
-                f"password: {user.password}",
+                f"groups: {groups}",
             )
         except UserModel.DoesNotExist as exc:
             raise CommandError("User not found") from exc

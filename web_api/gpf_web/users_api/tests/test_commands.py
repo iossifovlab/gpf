@@ -1,10 +1,13 @@
 # pylint: disable=W0621,C0114,C0116,W0212,W0613,missing-class-docstring
+import secrets
 import tempfile
 from typing import cast
 
+import pytest
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AbstractUser, Group
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import TestCase
 
 from users_api.management.commands.export_base import ExportUsersBase
@@ -64,3 +67,32 @@ class UsersApiCommandsTests(TestCase):
             assert second_user.is_active is True
             assert second_user.is_staff is True  # pyright: ignore
             assert len(second_user.groups.all()) == 2  # pyright: ignore
+
+
+@pytest.mark.usefixtures("db")
+def test_users_show_prints_user_without_password(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    user_model = get_user_model()
+    user = user_model.objects.create_user(
+        "show@test.abv", name="show user",
+        password=secrets.token_urlsafe(),
+    )
+    user.groups.add(Group.objects.create(name="showgroup"))
+
+    call_command("users_show", "show@test.abv")
+
+    output = capsys.readouterr().out
+    assert "show@test.abv" in output
+    assert "show user" in output
+    assert "showgroup" in output
+    assert not any(
+        line.startswith("password:") for line in output.splitlines()
+    )
+    assert user.password not in output
+
+
+@pytest.mark.usefixtures("db")
+def test_users_show_missing_user() -> None:
+    with pytest.raises(CommandError, match="User not found"):
+        call_command("users_show", "missing@example.com")
