@@ -72,7 +72,7 @@ export class DatasetDescriptionComponent implements OnInit {
       result = paragraphs[0];
     }
 
-    return result.replace('\n', ' ').trim();
+    return result.replaceAll('\n', ' ').trim();
   }
 
   public writeDataset(datasetId: string, text: string): void {
