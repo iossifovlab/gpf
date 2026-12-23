@@ -61,19 +61,18 @@ def test_execute_missing_study_returns_one_error_result(
     assert result.status == Status.ERROR
     assert result.test_for == "count"
     assert result.params == {}
-    assert result.message == ("can't find study study1",)
+    assert result.message == "can't find study study1"
 
 
-def test_execute_missing_study_str_and_xml_show_tuple_message(
+def test_execute_missing_study_str_and_xml_show_plain_message(
     runner: GenotypeBrowserRunner,
 ) -> None:
     result = runner._execute_test_case(_case(), NO_STUDY)[0]
 
-    assert str(result).endswith(
-        "count ERROR: (\"can't find study study1\",),")
+    assert str(result).endswith("count ERROR: can't find study study1,")
     error = result.to_xml_element().find("error")
     assert error is not None
-    assert error.get("message") == "(\"can't find study study1\",)"
+    assert error.get("message") == "can't find study study1"
 
 
 def test_execute_missing_params_key_raises_before_try(
@@ -263,7 +262,7 @@ def test_store_junit_writes_suites_in_runner_order(
         '<testcase name="Case case one: count" time="None"'
         f' filename="{expectations_file}"'
         ' classname="study1:genotype_browser:Case case one: count">'
-        "<error message=\"(&quot;can't find study study1&quot;,)\" />"
+        "<error message=\"can't find study study1\" />"
         "</testcase>"
         "</testsuite>"
         '<testsuite name="study2 genotype_browser: second"'
