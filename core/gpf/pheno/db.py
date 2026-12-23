@@ -232,13 +232,12 @@ class PhenoDb:  # pylint: disable=too-many-instance-attributes
     def _collect_instrument_tables(
         measure_ids: list[str],
     ) -> dict[str, Table]:
-        """Map each instrument of the measure IDs to its values table."""
+        """Map each values table name of the measure IDs to its table."""
         instrument_tables: dict[str, Table] = {}
         for measure_id in measure_ids:
             instrument, _ = measure_id.split(".", maxsplit=1)
-            instrument_table = table_(
-                generate_instrument_table_name(instrument))
-            instrument_tables[instrument] = instrument_table
+            table_name = generate_instrument_table_name(instrument)
+            instrument_tables[table_name] = table_(table_name)
         return instrument_tables
 
     @staticmethod
@@ -269,12 +268,13 @@ class PhenoDb:  # pylint: disable=too-many-instance-attributes
         person_id_col: expressions.Column,
         output_cols: list[expressions.Column],
     ) -> expressions.Select:
-        """Add one column for each measure and one join per instrument."""
+        """Add one column for each measure and one join per table."""
         joined = set()
         for measure_id in measure_ids:
             instrument, measure = measure_id.split(".", maxsplit=1)
-            instrument_table = instrument_tables[instrument]
-            if instrument not in joined:
+            table_name = generate_instrument_table_name(instrument)
+            instrument_table = instrument_tables[table_name]
+            if table_name not in joined:
                 left_col = person_id_col.sql()
                 right_col = column(
                     "person_id", instrument_table.alias_or_name,
@@ -291,7 +291,7 @@ class PhenoDb:  # pylint: disable=too-many-instance-attributes
                     on=f"{left_col} = {right_col}",
                     join_type="FULL OUTER",
                 )
-                joined.add(instrument)
+                joined.add(table_name)
             else:
                 measure_col = column(
                     safe_db_name(measure),

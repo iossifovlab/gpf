@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
+import pandas as pd
 import pytest
 
 from gpf.pheno.db import PhenoDb
@@ -287,12 +288,31 @@ def test_case_of_measure_id_is_folded_for_table_and_column(
     assert len(_run(db, query)) == 195
 
 
-def test_instruments_differing_in_case_join_twice(db: PhenoDb) -> None:
-    query, _ = db._get_measure_values_query(["i1.m1", "I1.m2"])
+def test_instruments_differing_in_case_share_one_join(db: PhenoDb) -> None:
+    query, cols = db._get_measure_values_query(["i1.m1", "I1.m2"])
+    rows = _run(db, query)
 
-    assert query.count("FULL OUTER JOIN i1_measure_values") == 2
-    with pytest.raises(duckdb.BinderException, match="Ambiguous"):
-        _run(db, query)
+    assert query == _sql(
+        "SELECT", f"{PEOPLE_COLS},",
+        '"i1_measure_values"."m1" AS "i1.m1",',
+        'i1_measure_values.m2 AS "I1.m2"',
+        "FROM", f"({_people_select('i1')})", "AS instrument_people",
+        _join("i1"), ORDER,
+    )
+    assert _names(cols) == [*BASE_COLS, "i1.m1", "I1.m2"]
+    assert len(rows) == 195
+
+
+def test_instruments_differing_in_case_give_same_values(db: PhenoDb) -> None:
+    expected = db.get_people_measure_values_df(["i1.m1", "i1.m2"])
+
+    df = db.get_people_measure_values_df(["i1.m1", "I1.m2"])
+
+    assert list(df.columns) == [*BASE_COLS, "i1.m1", "I1.m2"]
+    assert len(df) == 195
+    assert df["I1.m2"].notna().any()
+    pd.testing.assert_frame_equal(
+        df.rename(columns={"I1.m2": "i1.m2"}), expected)
 
 
 def test_measure_id_without_dot_raises_value_error(db: PhenoDb) -> None:
