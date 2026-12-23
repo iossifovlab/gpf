@@ -1,11 +1,12 @@
 # pylint: disable=redefined-outer-name,C0114,C0116
 import logging
 import pathlib
-from collections.abc import Generator
-from typing import cast
+from collections.abc import Callable, Generator
+from typing import Any, cast
 
 import pyarrow.parquet as pq
 import pytest
+import yaml
 from gain.genomic_resources.testing import setup_pedigree, setup_vcf
 
 from gpf.genotype_storage.genotype_storage_registry import (
@@ -22,14 +23,18 @@ from gpf.tools.families_withdrawal_genotypes import (
 )
 
 
-def _build_two_family(
-    tmp_path: pathlib.Path,
-) -> tuple[GPFInstance, dict]:
-    storage_config = {
+def _storage_config(tmp_path: pathlib.Path) -> dict[str, str]:
+    return {
         "id": "test_storage",
         "storage_type": "duckdb_parquet",
         "base_dir": str(tmp_path / "storage"),
     }
+
+
+def _build_two_family(
+    tmp_path: pathlib.Path,
+) -> tuple[GPFInstance, dict]:
+    storage_config = _storage_config(tmp_path)
     storage = get_genotype_storage_factory("duckdb_parquet")(storage_config)
     gpf = foobar_gpf(tmp_path / "gpf", storage)
 
@@ -93,6 +98,90 @@ def _bak_files(gpf: GPFInstance) -> list[pathlib.Path]:
     return sorted(
         (_storage_base(gpf) / "two_fam_study").rglob("*.bak"),
     )
+
+
+def _rebuild_from_disk(
+    gpf: GPFInstance,
+    storage_config: dict[str, str],
+    edit_study_storage: Callable[[dict[str, Any]], None],
+) -> GPFInstance:
+    """Edit the storage section of the study and build a new instance."""
+    instance_dir = pathlib.Path(gpf.dae_dir)
+    instance_path = instance_dir / "gpf_instance.yaml"
+    instance_config = yaml.safe_load(instance_path.read_text())
+    instance_config["genotype_storage"] = {
+        "default": storage_config["id"],
+        "storages": [storage_config],
+    }
+    instance_path.write_text(yaml.safe_dump(instance_config))
+
+    study_path = (
+        instance_dir / "studies" / "two_fam_study" / "two_fam_study.yaml"
+    )
+    study_config = yaml.safe_load(study_path.read_text())
+    edit_study_storage(study_config["genotype_storage"])
+    study_path.write_text(yaml.safe_dump(study_config))
+
+    return GPFInstance.build(instance_path)
+
+
+@pytest.mark.parametrize(
+    ("edit_study_storage", "expected_error"),
+    [
+        pytest.param(
+            lambda storage: storage.update(id="nope"),
+            "unknown genotype storage id: nope;",
+            id="unknown-storage-id"),
+        pytest.param(
+            lambda storage: storage.update(id=""),
+            "unknown genotype storage id: ;",
+            id="empty-storage-id"),
+        pytest.param(
+            lambda storage: storage["tables"].update(pedigree=None),
+            "'pedigree': ['null value not allowed']",
+            id="null-pedigree"),
+    ],
+)
+def test_genotype_bad_study_config_on_disk_exits(
+    two_family_gpf: GPFInstance,
+    tmp_path: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
+    edit_study_storage: Callable[[dict[str, Any]], None],
+    expected_error: str,
+) -> None:
+    ped_path = _ped_path(two_family_gpf)
+    original = ped_path.read_bytes()
+
+    with caplog.at_level(logging.ERROR):
+        gpf = _rebuild_from_disk(
+            two_family_gpf, _storage_config(tmp_path), edit_study_storage)
+        try:
+            with pytest.raises(SystemExit) as exc:
+                main(["two_fam_study", "f1"], gpf_instance=gpf)
+        finally:
+            gpf.shutdown()
+
+    assert exc.value.code == 1
+    assert expected_error in caplog.text
+    assert "study 'two_fam_study' not found" in caplog.text
+    assert ped_path.read_bytes() == original
+    assert _bak_files(two_family_gpf) == []
+
+
+def test_genotype_study_config_on_disk_without_storage_id_uses_default(
+    two_family_gpf: GPFInstance,
+    tmp_path: pathlib.Path,
+) -> None:
+    gpf = _rebuild_from_disk(
+        two_family_gpf, _storage_config(tmp_path),
+        lambda storage: storage.pop("id"))
+    try:
+        main(["two_fam_study", "f1"], gpf_instance=gpf)
+    finally:
+        gpf.shutdown()
+
+    ped_after = pq.read_table(_ped_path(two_family_gpf))
+    assert set(ped_after.column("family_id").to_pylist()) == {"f2"}
 
 
 def test_genotype_removes_pedigree_rows(two_family_gpf: GPFInstance) -> None:
@@ -472,7 +561,8 @@ def test_leaf_empty_storage_id_falls_back_to_default_storage(
     tmp_path: pathlib.Path,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    # Odd behavior pinned until #1516: an empty id acts like a missing id.
+    # The study loader skips a config with an empty id (#1516), so only a
+    # config changed after the load gets here: it acts like a missing id.
     _register_inmemory(two_family_gpf, tmp_path, default=True)
     study = two_family_gpf.get_genotype_data("two_fam_study")
     study.config["genotype_storage"]["id"] = ""
@@ -491,7 +581,8 @@ def test_leaf_unknown_storage_id_raises_registry_error(
     two_family_gpf: GPFInstance,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    # Odd behavior pinned until #1516: no log and no exit code 1.
+    # The study loader skips a config with an unknown id (#1516), so only a
+    # config changed after the load gets here: no log and no exit code 1.
     study = two_family_gpf.get_genotype_data("two_fam_study")
     study.config["genotype_storage"]["id"] = "nope"
 
@@ -505,7 +596,8 @@ def test_leaf_unknown_storage_id_raises_registry_error(
 def test_leaf_none_pedigree_raises_assertion_error(
     two_family_gpf: GPFInstance,
 ) -> None:
-    # Odd behavior pinned until #1516: the except clause misses it.
+    # The study loader skips a config with a null pedigree, so only a config
+    # changed after the load gets here: the except clause misses it.
     study = two_family_gpf.get_genotype_data("two_fam_study")
     study.config["genotype_storage"]["tables"]["pedigree"] = None
 

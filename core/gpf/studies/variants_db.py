@@ -497,13 +497,15 @@ class VariantsDb:
         if study_config is None:
             return None
 
-        genotype_storage = self.storage_registry.get_genotype_storage(
-            study_config.genotype_storage.id,
-        )
-
-        if genotype_storage is None:
+        try:
+            genotype_storage = self.storage_registry.get_genotype_storage(
+                study_config.genotype_storage.id,
+            )
+        except ValueError:
             storage_ids = self.storage_registry.get_all_genotype_storage_ids()
-            logger.error(
+            # A bad study config, not a code fault: the message names the ID
+            # and the known ones, so a traceback would only add noise.
+            logger.error(  # ruff: ignore[error-instead-of-exception]
                 "unknown genotype storage id: %s; Known ones: %s",
                 study_config.genotype_storage.id,
                 storage_ids,
