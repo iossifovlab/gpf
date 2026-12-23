@@ -47,6 +47,11 @@ def cli_export(
         logger.warning("missing GP configuration; no GP to export")
         sys.exit(0)
 
+    first_page = list(gpf_instance.query_gp_statistics(1))
+    if not first_page:
+        logger.error("the gene profile DB is empty; no GP to export")
+        sys.exit(1)
+
     if args.output is None:
         outfile = sys.stdout
     else:
@@ -54,8 +59,7 @@ def cli_export(
         outfile = open(args.output, "wt", encoding="utf8")  # ruff: ignore[open-file-with-context-handler]
 
     try:
-        rows = list(gpf_instance.query_gp_statistics(1))
-        header = "\t".join(rows[0].keys())
+        header = "\t".join(first_page[0].keys())
         outfile.write(header)
         outfile.write("\n")
 
