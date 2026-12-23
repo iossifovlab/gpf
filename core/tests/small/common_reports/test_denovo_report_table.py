@@ -101,17 +101,21 @@ def test_from_variants_accepts_a_generator(
     assert from_generator.to_dict() == from_list.to_dict()
 
 
-def test_from_variants_with_no_effects_raises_key_error(
+def test_from_variants_with_no_effects_gives_an_empty_table(
     t4c8_dataset_denovo: list[FamilyVariant],
     phenotype_role_collection: PersonSetCollection,
 ) -> None:
-    with pytest.raises(KeyError, match="autism"):
-        DenovoReportTable.from_variants(
-            t4c8_dataset_denovo,
-            [],
-            [],
-            phenotype_role_collection,
-        )
+    table = DenovoReportTable.from_variants(
+        t4c8_dataset_denovo,
+        [],
+        [],
+        phenotype_role_collection,
+    )
+
+    assert table.rows == []
+    assert table.columns == []
+    assert table.group_name == "Phenotype"
+    assert table.is_empty() is True
 
 
 def test_from_variants_effect_in_both_lists_gives_two_rows(

@@ -2,6 +2,8 @@
 
 from typing import cast
 
+import pytest
+
 from gpf.common_reports.denovo_report import (
     DenovoReport,
     DenovoReportTable,
@@ -68,6 +70,25 @@ def test_denovo_report_empty(
     assert denovo_report.is_empty() is True
 
     assert len(denovo_report.to_dict()) == 1
+
+
+def test_denovo_report_with_no_effects_has_no_tables(
+    t4c8_dataset: GenotypeData,
+    t4c8_dataset_denovo: list[FamilyVariant],
+    phenotype_role_collection: PersonSetCollection,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert t4c8_dataset.config.has_denovo
+    assert len(t4c8_dataset_denovo) > 0
+    config = t4c8_dataset.config.common_report
+    monkeypatch.setitem(config, "effect_groups", [])
+    monkeypatch.setitem(config, "effect_types", [])
+
+    denovo_report = DenovoReport.from_genotype_study(
+        t4c8_dataset, [phenotype_role_collection],
+    )
+
+    assert denovo_report.tables == []
 
 
 def test_effect_row(
