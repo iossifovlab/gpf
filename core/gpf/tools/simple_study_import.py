@@ -224,7 +224,10 @@ def main(
 
         logger.info("generating common reports...")
         start = time.time()
-        generate_common_report.main(argv, gpf_instance=gpf_instance)
+        # an unknown ID, for example of a disabled study, is only logged:
+        # the import itself is successful
+        generate_common_report.build_study_report(
+            gpf_instance, import_project.study_id)
         logger.info(
             "DONE: generating common reports in %.2f sec",
             time.time() - start)

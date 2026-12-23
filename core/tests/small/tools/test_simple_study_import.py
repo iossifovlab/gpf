@@ -1,4 +1,5 @@
 # pylint: disable=W0621,C0114,C0116,W0212,W0613
+import logging
 import os
 import pathlib
 import textwrap
@@ -14,6 +15,7 @@ from gain.genomic_resources.testing import (
 )
 
 from gpf.genotype_storage.genotype_storage import GenotypeStorage
+from gpf.gpf_instance import GPFInstance
 from gpf.import_tools.import_tools import ImportProject
 from gpf.testing.alla_import import alla_gpf
 from gpf.testing.foobar_import import foobar_gpf
@@ -491,3 +493,73 @@ def test_denovo_db_import(
         assert len(vs) == 17
     finally:
         gpf_instance.shutdown()
+
+
+def _denovo_argv(
+    study_id: str,
+    pedigree_data: pathlib.Path,
+    denovo_dae_data: pathlib.Path,
+    genotype_storage: GenotypeStorage,
+    root_path: pathlib.Path,
+) -> list[str]:
+    return [
+        str(pedigree_data),
+        "--id", study_id,
+        "--denovo-file", str(denovo_dae_data),
+        "--denovo-location", "location",
+        "--denovo-variant", "variant",
+        "--denovo-family-id", "familyId",
+        "--denovo-best-state", "bestState",
+        "--genotype-storage", genotype_storage.storage_id,
+        "-o", str(root_path / "output"),
+    ]
+
+
+def test_reimport_of_disabled_study_runs_denovo_gene_sets_step(
+    tmp_path: pathlib.Path,
+    pedigree_data: pathlib.Path, denovo_dae_data: pathlib.Path,
+    genotype_storage_factory: Callable[[pathlib.Path], GenotypeStorage],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    genotype_storage = genotype_storage_factory(tmp_path)
+    gpf_instance = foobar_gpf(tmp_path, genotype_storage)
+    argv = _denovo_argv(
+        "s1", pedigree_data, denovo_dae_data, genotype_storage, tmp_path)
+    main([*argv, "--skip-reports"], gpf_instance)
+    study_config = pathlib.Path(gpf_instance.dae_dir) / "studies/s1/s1.yaml"
+    study_config.write_text(
+        "enabled: false\n" + study_config.read_text(encoding="utf8"),
+        encoding="utf8")
+    fresh_instance = GPFInstance.build(
+        gpf_instance.dae_config_path, grr=gpf_instance.grr)
+    fresh_instance.genotype_storages.register_default_storage(
+        genotype_storage)
+    caplog.set_level(logging.INFO)
+
+    main(argv, fresh_instance)
+
+    assert "study s1 not found! skipping..." in caplog.messages
+    assert any(
+        message.startswith("DONE: generating de Novo gene sets")
+        for message in caplog.messages)
+
+
+# The duckdb storage uses the study ID as an SQL table name without quotes,
+# so it cannot import these IDs.
+@pytest.mark.gs_inmemory
+@pytest.mark.parametrize("study_id", ["study ", "a,b"])
+def test_import_builds_report_of_exact_study_id(
+    study_id: str,
+    tmp_path: pathlib.Path,
+    pedigree_data: pathlib.Path, denovo_dae_data: pathlib.Path,
+    genotype_storage_factory: Callable[[pathlib.Path], GenotypeStorage],
+) -> None:
+    genotype_storage = genotype_storage_factory(tmp_path)
+    gpf_instance = foobar_gpf(tmp_path, genotype_storage)
+    argv = _denovo_argv(
+        study_id, pedigree_data, denovo_dae_data, genotype_storage, tmp_path)
+
+    main(argv, gpf_instance)
+
+    study = gpf_instance.get_genotype_data(study_id)
+    assert pathlib.Path(study.config["common_report"]["file_path"]).exists()
