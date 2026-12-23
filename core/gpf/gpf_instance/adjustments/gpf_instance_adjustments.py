@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import glob
+import json
 import logging
 import os
+import pathlib
 import sys
 from collections.abc import Iterable
 from typing import Any
@@ -20,6 +23,26 @@ from gpf.gpf_instance.adjustments.adjust_duckdb_storage import (
 )
 
 logger = logging.getLogger("gpf_instance_adjustments")
+
+
+def _dump_toml_string(value: str) -> str:
+    """Dump a TOML basic string.
+
+    The escapes of a JSON string are valid in TOML. JSON leaves only the
+    DEL character without an escape, and TOML requires one.
+    """
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
+def _dump_toml(config: dict[str, Any]) -> str:
+    """Dump a config to TOML.
+
+    The string dump of `toml` 0.10.2 corrupts a value that has a literal
+    backslash before an `x`, and it fails on some control characters.
+    """
+    encoder = toml.TomlEncoder()
+    encoder.dump_funcs[str] = _dump_toml_string
+    return toml.dumps(config, encoder=encoder)
 
 
 class InstanceIdCommand(AdjustmentsCommand):
@@ -58,16 +81,19 @@ class StudyConfigsAdjustmentCommand(AdjustmentsCommand):
                 else:
                     raise ValueError(f"unknown config format {config_format}")
 
+            original_config = copy.deepcopy(study_config)
             study_id = study_config["id"]
 
             result_config = self.adjust_study(study_id, study_config)
 
-            with open(config_filename, "w", encoding="utf8") as outfile:
-                if config_format == "toml":
-                    outfile.write(toml.dumps(result_config))
-                elif config_format == "yaml":
-                    outfile.write(
-                        yaml.safe_dump(result_config, sort_keys=False))
+            if result_config == original_config:
+                continue
+
+            if config_format == "toml":
+                content = _dump_toml(result_config)
+            else:
+                content = yaml.safe_dump(result_config, sort_keys=False)
+            pathlib.Path(config_filename).write_text(content, encoding="utf8")
 
     def _execute_datasets(self, config_format: str = "toml") -> None:
         study_configs_dir = os.path.join(self.instance_dir, "datasets")
@@ -90,15 +116,18 @@ class StudyConfigsAdjustmentCommand(AdjustmentsCommand):
                 else:
                     raise ValueError(f"unknown config format {config_format}")
 
+            original_config = copy.deepcopy(dataset_config)
             dataset_id = dataset_config["id"]
             result_config = self.adjust_dataset(dataset_id, dataset_config)
 
-            with open(config_filename, "w", encoding="utf8") as outfile:
-                if config_format == "toml":
-                    outfile.write(toml.dumps(result_config))
-                elif config_format == "yaml":
-                    outfile.write(
-                        yaml.safe_dump(result_config, sort_keys=False))
+            if result_config == original_config:
+                continue
+
+            if config_format == "toml":
+                content = _dump_toml(result_config)
+            else:
+                content = yaml.safe_dump(result_config, sort_keys=False)
+            pathlib.Path(config_filename).write_text(content, encoding="utf8")
 
     def adjust_study(
         self, _study_id: str,
@@ -123,7 +152,7 @@ class DefaultGenotypeStorage(StudyConfigsAdjustmentCommand):
         genotype_storage_config = self.config["genotype_storage"]
         default_storage = genotype_storage_config["default"]
         storages = genotype_storage_config["storages"]
-        storage_ids = set(storages.keys())
+        storage_ids = {storage["id"] for storage in storages}
 
         if default_storage not in storage_ids:
             logger.error(
@@ -137,8 +166,8 @@ class DefaultGenotypeStorage(StudyConfigsAdjustmentCommand):
                 "bad storage for GPF instance; "
                 "passed genotype storage %s not found "
                 "in the list of configured storages: %s",
-                default_storage, storage_ids)
-            raise ValueError(default_storage)
+                self.storage_id, storage_ids)
+            raise ValueError(self.storage_id)
 
         genotype_storage_config["default"] = self.storage_id
         logger.info(
