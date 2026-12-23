@@ -13,6 +13,26 @@ from gpf.gpf_instance.gpf_instance import GPFInstance
 logger = logging.getLogger(__name__)
 
 
+def _check_target_dir(source_dir: str, target_dir: str) -> None:
+    """Raise `FileExistsError` if `source_dir` cannot replace `target_dir`."""
+    if not os.path.lexists(target_dir):
+        return
+    # Two spellings can name one directory, for example on a file system that
+    # ignores case. `lstat` keeps a symlink apart from the directory behind it.
+    if os.path.samestat(os.lstat(source_dir), os.lstat(target_dir)):
+        return
+    # A real directory can replace only a real empty directory. A symlink can
+    # replace a file or another symlink, but the check refuses that too, so
+    # that no existing target is lost.
+    has_symlink = os.path.islink(source_dir) or os.path.islink(target_dir)
+    if not has_symlink and os.path.isdir(target_dir) \
+            and not os.listdir(target_dir):
+        return
+    raise FileExistsError(
+        f"target directory {target_dir} exists and {source_dir} "
+        f"cannot replace it")
+
+
 class DatasetHelpers:
     """Manage study configuration files."""
 
@@ -76,12 +96,14 @@ class DatasetHelpers:
         if config_file is None:
             return
 
+        config_dirname = os.path.dirname(config_file)
+        new_dirname = os.path.join(os.path.dirname(config_dirname), new_id)
+        _check_target_dir(config_dirname, new_dirname)
+
         logger.info("going to disable config file %s", config_file)
         if not dry_run:
             os.rename(config_file, f"{config_file}_bak")
 
-        config_dirname = os.path.dirname(config_file)
-        new_dirname = os.path.join(os.path.dirname(config_dirname), new_id)
         logger.info(
             "going to rename config directory %s to %s",
             config_dirname, new_dirname)
@@ -116,9 +138,11 @@ class DatasetHelpers:
             logger.warning("config file for dataset %s not found", dataset_id)
             return
         config_dir = os.path.dirname(config_file)
+        backup_dir = f"{config_dir}_bak"
+        _check_target_dir(config_dir, backup_dir)
 
         logger.info("going to disable study_config %s", config_file)
 
         if not dry_run:
             os.rename(config_file, f"{config_file}_bak")
-            os.rename(config_dir, f"{config_dir}_bak")
+            os.rename(config_dir, backup_dir)

@@ -1,6 +1,7 @@
 # pylint: disable=C0114,C0115,C0116
 import logging
 import pathlib
+import re
 from typing import Any, cast
 
 import pytest
@@ -162,3 +163,156 @@ def test_unknown_dataset_changes_no_file(
 
     assert tree(tmp_path) == ["old_study", "old_study/old_study.conf"]
     assert stub.reload_calls == 1
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_non_empty_target_directory_raises_and_changes_no_file(
+    tmp_path: pathlib.Path,
+    dry_run: bool,
+) -> None:
+    study_dir = make_study_dir(tmp_path, "old_study")
+    target_dir = tmp_path / "new_study"
+    target_dir.mkdir()
+    (target_dir / "other").write_text("other\n")
+    helpers = make_helpers({"old_study": study_dir})
+
+    with pytest.raises(FileExistsError, match=re.escape(str(target_dir))):
+        helpers.rename_study_config(
+            "old_study", "new_study", NEW_CONFIG, dry_run=dry_run)
+
+    assert tree(tmp_path) == [
+        "new_study",
+        "new_study/other",
+        "old_study",
+        "old_study/old_study.conf",
+    ]
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_file_at_the_target_path_raises_and_changes_no_file(
+    tmp_path: pathlib.Path,
+    dry_run: bool,
+) -> None:
+    study_dir = make_study_dir(tmp_path, "old_study")
+    target_path = tmp_path / "new_study"
+    target_path.write_text("other\n")
+    helpers = make_helpers({"old_study": study_dir})
+
+    with pytest.raises(FileExistsError, match=re.escape(str(target_path))):
+        helpers.rename_study_config(
+            "old_study", "new_study", NEW_CONFIG, dry_run=dry_run)
+
+    assert tree(tmp_path) == [
+        "new_study",
+        "old_study",
+        "old_study/old_study.conf",
+    ]
+    assert target_path.read_text() == "other\n"
+
+
+def test_empty_target_directory_is_replaced(
+    tmp_path: pathlib.Path,
+) -> None:
+    study_dir = make_study_dir(tmp_path, "old_study")
+    (tmp_path / "new_study").mkdir()
+    helpers = make_helpers({"old_study": study_dir})
+
+    helpers.rename_study_config(
+        "old_study", "new_study", NEW_CONFIG, dry_run=False)
+
+    assert tree(tmp_path) == [
+        "new_study",
+        "new_study/new_study.conf",
+        "new_study/old_study.conf_bak",
+    ]
+
+
+def test_rename_to_the_name_of_the_current_directory(
+    tmp_path: pathlib.Path,
+) -> None:
+    study_dir = make_study_dir(tmp_path, "new_study")
+    helpers = make_helpers({"old_study": study_dir})
+
+    helpers.rename_study_config(
+        "old_study", "new_study", NEW_CONFIG, dry_run=False)
+
+    assert tree(tmp_path) == [
+        "new_study",
+        "new_study/new_study.conf",
+        "new_study/new_study.conf_bak",
+    ]
+    new_config = study_dir / "new_study.conf"
+    assert new_config.read_text() == toml.dumps(NEW_CONFIG)
+
+
+def test_rename_to_the_current_directory_under_another_spelling(
+    tmp_path: pathlib.Path,
+) -> None:
+    make_study_dir(tmp_path, "new_study")
+    # The method builds the target path with one slash, so the two paths
+    # differ as strings and still name the same directory.
+    conf_dir = f"{tmp_path}//new_study"
+    helpers = make_helpers({"old_study": cast(pathlib.Path, conf_dir)})
+
+    helpers.rename_study_config(
+        "old_study", "new_study", NEW_CONFIG, dry_run=False)
+
+    assert tree(tmp_path) == [
+        "new_study",
+        "new_study/new_study.conf",
+        "new_study/new_study.conf_bak",
+    ]
+
+
+def test_rename_that_changes_only_the_letter_case(
+    tmp_path: pathlib.Path,
+) -> None:
+    # On a file system that ignores case, the target path names the study
+    # directory itself. On a file system that respects case, the target path
+    # does not exist, so this test does not cover the comparison by inode
+    # there. The two tests above cover that comparison on every file system.
+    study_dir = make_study_dir(tmp_path, "study")
+    helpers = make_helpers({"study": study_dir})
+
+    helpers.rename_study_config("study", "STUDY", NEW_CONFIG, dry_run=False)
+
+    assert tree(tmp_path) == [
+        "STUDY",
+        "STUDY/STUDY.conf",
+        "STUDY/study.conf_bak",
+    ]
+
+
+@pytest.mark.parametrize("link_to", ["empty", "missing", "old_study"])
+def test_symlink_at_the_target_path_raises_and_changes_no_file(
+    tmp_path: pathlib.Path,
+    link_to: str,
+) -> None:
+    study_dir = make_study_dir(tmp_path, "old_study")
+    (tmp_path / "empty").mkdir()
+    target_path = tmp_path / "new_study"
+    target_path.symlink_to(tmp_path / link_to)
+    helpers = make_helpers({"old_study": study_dir})
+
+    with pytest.raises(FileExistsError, match=re.escape(str(target_path))):
+        helpers.rename_study_config(
+            "old_study", "new_study", NEW_CONFIG, dry_run=False)
+
+    assert target_path.is_symlink()
+    assert (study_dir / "old_study.conf").read_text() == OLD_CONFIG_TEXT
+
+
+def test_symlinked_study_directory_does_not_replace_its_own_target(
+    tmp_path: pathlib.Path,
+) -> None:
+    real_dir = make_study_dir(tmp_path, "new_study")
+    link = tmp_path / "old_study"
+    link.symlink_to(real_dir)
+    helpers = make_helpers({"old_study": link})
+
+    with pytest.raises(FileExistsError, match=re.escape(str(real_dir))):
+        helpers.rename_study_config(
+            "old_study", "new_study", NEW_CONFIG, dry_run=False)
+
+    assert link.is_symlink()
+    assert (real_dir / "new_study.conf").read_text() == OLD_CONFIG_TEXT

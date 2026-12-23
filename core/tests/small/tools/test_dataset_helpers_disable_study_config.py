@@ -3,6 +3,7 @@
 # pylint: disable=assignment-from-none,too-many-function-args
 import logging
 import pathlib
+import re
 from typing import Any, cast
 
 import pytest
@@ -161,8 +162,10 @@ def test_empty_existing_backup_directory_is_replaced(
     ]
 
 
-def test_non_empty_existing_backup_directory_raises_after_file_rename(
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_non_empty_existing_backup_directory_raises_and_changes_no_file(
     tmp_path: pathlib.Path,
+    dry_run: bool,
 ) -> None:
     study_dir = make_study_dir(tmp_path, "s2")
     backup_dir = tmp_path / "s2_bak"
@@ -170,14 +173,65 @@ def test_non_empty_existing_backup_directory_raises_after_file_rename(
     (backup_dir / "old").write_text("old\n")
     helpers = make_helpers({"s2": study_dir})
 
-    # The errno and the text of the error differ between Linux and macOS.
-    with pytest.raises(OSError):  # ruff: ignore[pytest-raises-too-broad]
-        helpers.disable_study_config("s2", dry_run=False)
+    with pytest.raises(FileExistsError, match=re.escape(str(backup_dir))):
+        helpers.disable_study_config("s2", dry_run=dry_run)
 
     assert tree(tmp_path) == [
         "s2",
         "s2/data.txt",
-        "s2/s2.conf_bak",
+        "s2/s2.conf",
         "s2_bak",
         "s2_bak/old",
     ]
+
+
+@pytest.mark.parametrize("dry_run", [True, False])
+def test_file_at_the_backup_path_raises_and_changes_no_file(
+    tmp_path: pathlib.Path,
+    dry_run: bool,
+) -> None:
+    study_dir = make_study_dir(tmp_path, "s2")
+    backup_path = tmp_path / "s2_bak"
+    backup_path.write_text("old\n")
+    helpers = make_helpers({"s2": study_dir})
+
+    with pytest.raises(FileExistsError, match=re.escape(str(backup_path))):
+        helpers.disable_study_config("s2", dry_run=dry_run)
+
+    assert tree(tmp_path) == ["s2", "s2/data.txt", "s2/s2.conf", "s2_bak"]
+    assert backup_path.read_text() == "old\n"
+
+
+@pytest.mark.parametrize("link_to", ["empty", "missing"])
+def test_symlink_at_the_backup_path_raises_and_changes_no_file(
+    tmp_path: pathlib.Path,
+    link_to: str,
+) -> None:
+    study_dir = make_study_dir(tmp_path, "s2")
+    (tmp_path / "empty").mkdir()
+    backup_path = tmp_path / "s2_bak"
+    backup_path.symlink_to(tmp_path / link_to)
+    helpers = make_helpers({"s2": study_dir})
+
+    with pytest.raises(FileExistsError, match=re.escape(str(backup_path))):
+        helpers.disable_study_config("s2", dry_run=False)
+
+    assert tree(study_dir) == ["data.txt", "s2.conf"]
+    assert backup_path.is_symlink()
+
+
+def test_symlinked_study_with_an_empty_backup_directory_changes_no_file(
+    tmp_path: pathlib.Path,
+) -> None:
+    real_dir = make_study_dir(tmp_path, "real", conf_name="s2")
+    link = tmp_path / "s2"
+    link.symlink_to(real_dir)
+    backup_dir = tmp_path / "s2_bak"
+    backup_dir.mkdir()
+    helpers = make_helpers({"s2": link})
+
+    with pytest.raises(FileExistsError, match=re.escape(str(backup_dir))):
+        helpers.disable_study_config("s2", dry_run=False)
+
+    assert tree(real_dir) == ["data.txt", "s2.conf"]
+    assert link.is_symlink()
