@@ -126,6 +126,17 @@ def test_gp_export_version_prints_version_and_exits_zero(
     assert not fake.queried_pages
 
 
+def test_gp_export_help_describes_version_option(
+    capsys: pytest.CaptureFixture,
+) -> None:
+    with pytest.raises(SystemExit) as exc_info:
+        cli_export(["--help"], None)
+
+    assert exc_info.value.code == 0
+    out, _err = capsys.readouterr()
+    assert "Prints GPF version and exits." in " ".join(out.split())
+
+
 def test_gp_export_reads_sys_argv_when_argv_is_none(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture,
@@ -168,7 +179,7 @@ def test_gp_export_builds_instance_from_gpf_argument(
 
 
 @pytest.mark.parametrize("gp_configuration", [None, {}])
-def test_gp_export_without_gp_configuration_warns_and_exits_zero(
+def test_gp_export_without_gp_configuration_logs_error_and_exits_one(
     gp_configuration: dict | None,
     tmp_path: pathlib.Path,
     caplog: pytest.LogCaptureFixture,
@@ -176,14 +187,14 @@ def test_gp_export_without_gp_configuration_warns_and_exits_zero(
     fake = FakeGPInstance(gp_configuration, [[{"a": 1}]])
     outfile = tmp_path / "gp_export.tsv"
 
-    with caplog.at_level(logging.WARNING, logger="gp_exporter"), \
+    with caplog.at_level(logging.ERROR, logger="gp_exporter"), \
             pytest.raises(SystemExit) as exc_info:
         cli_export(["-o", str(outfile)], fake)  # type: ignore[arg-type]
 
-    assert exc_info.value.code == 0
+    assert exc_info.value.code == 1
     assert (
         "gp_exporter",
-        logging.WARNING,
+        logging.ERROR,
         "missing GP configuration; no GP to export",
     ) in caplog.record_tuples
     assert not outfile.exists()
@@ -249,8 +260,8 @@ def test_gp_export_writes_header_and_rows_of_all_pages(
 
     cli_export([output_option, str(outfile)], fake)  # type: ignore[arg-type]
 
-    assert outfile.read_text() == "a\tb\n1\tNone\n2\tx\n"
-    assert fake.queried_pages == [1, 1, 2, 3]
+    assert outfile.read_text() == "a\tb\n1\t\n2\tx\n"
+    assert fake.queried_pages == [1, 2, 3]
 
 
 def test_gp_export_writes_to_stdout_without_output(
@@ -264,5 +275,19 @@ def test_gp_export_writes_to_stdout_without_output(
     cli_export([], fake)  # type: ignore[arg-type]
 
     out, _err = capsys.readouterr()
-    assert out == "a\tb\n1\tNone\n2\tx\n"
-    assert fake.queried_pages == [1, 1, 2, 3]
+    assert out == "a\tb\n1\t\n2\tx\n"
+    assert fake.queried_pages == [1, 2, 3]
+
+
+@pytest.mark.parametrize("value, cell", [(0, "0"), (0.0, "0.0")])
+def test_gp_export_keeps_zero_value(
+    value: float,
+    cell: str,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    fake = FakeGPInstance({"x": 1}, [[{"a": value, "b": "x"}]])
+
+    cli_export([], fake)  # type: ignore[arg-type]
+
+    out, _err = capsys.readouterr()
+    assert out == f"a\tb\n{cell}\tx\n"

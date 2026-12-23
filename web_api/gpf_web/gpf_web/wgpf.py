@@ -180,7 +180,7 @@ def cli(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=desc)
     parser.add_argument(
         "--version", action="store_true", default=False,
-        help="Prints GPF version and exists.")
+        help="Prints GPF version and exits.")
     VerbosityConfiguration.set_arguments(parser)
 
     commands_parser = parser.add_subparsers(
