@@ -567,7 +567,7 @@ class GPFInstance:
         """Return the annotation pipeline config."""
         pipeline_config = self._load_annotation_pipeline_config()
         if isinstance(pipeline_config, dict):
-            annotators = pipeline_config.get("annotators", [])
+            annotators = pipeline_config.setdefault("annotators", [])
             annotators.insert(
                 0, self._construct_import_effect_annotator_config())
         elif isinstance(pipeline_config, list):
@@ -602,12 +602,13 @@ class GPFInstance:
         return []
 
     def _read_annotation_conf_file(self, config_filename: str) -> Any:
-        """Read an annotation pipeline config file."""
-        if not os.path.abspath(config_filename):
-            config_filename = os.path.join(
-                self.dae_dir, config_filename,
-            )
-        if not os.path.exists(config_filename):
+        """Read an annotation pipeline config file.
+
+        A relative path resolves from the directory of the GPF instance.
+        """
+        config_filename = os.path.join(
+            os.path.abspath(self.dae_dir), config_filename)
+        if not os.path.isfile(config_filename):
             raise ValueError(
                 f"annotation config file not found: {config_filename}")
 
