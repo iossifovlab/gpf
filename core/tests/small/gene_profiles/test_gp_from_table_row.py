@@ -84,12 +84,17 @@ def test_keys_come_in_group_order(gpdb: GeneProfileDB) -> None:
 
 def test_zero_values_become_none(gpdb: GeneProfileDB) -> None:
     result = gpdb.gp_from_table_row(
-        _row(sc_RVIS=0.0, main_s1=0, ds_aut_mis=0),
+        _row(main_s1=0, ds_aut_mis=0),
     )
 
-    assert result["sc.RVIS"] is None
     assert result["cat_rank.s1"] is None
     assert result["ds.aut.mis"] is None
+
+
+def test_zero_score_stays_zero(gpdb: GeneProfileDB) -> None:
+    result = gpdb.gp_from_table_row(_row(sc_RVIS=0.0))
+
+    assert result["sc.RVIS"] == 0.0
 
 
 def test_none_values_become_none(gpdb: GeneProfileDB) -> None:

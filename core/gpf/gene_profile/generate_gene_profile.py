@@ -367,8 +367,9 @@ def _check_variant_genomic_scores(
         score_name = score["name"]
         score_min = score.get("min")
         score_max = score.get("max")
-        score_values: list[float] = list(
-                        filter(None, v.get_attribute(score_name)))
+        score_values: list[float] = [
+            sv for sv in v.get_attribute(score_name) if sv is not None
+        ]
 
         if not score_values:
             return False

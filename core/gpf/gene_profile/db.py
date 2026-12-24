@@ -111,9 +111,8 @@ class GeneProfileDB:
             category_name = gs_category["category"]
             for score in gs_category["scores"]:
                 score_name = score["score_name"]
-                value = row[f"{category_name}_{score_name}"]
                 cells[".".join([category_name, score_name])] = \
-                    value or None
+                    row[f"{category_name}_{score_name}"]
         return cells
 
     def _gene_set_cells(self, row: dict) -> dict:
