@@ -221,7 +221,7 @@ export class GeneProfilesTableComponent extends ComponentValidator implements On
         this.genes.forEach(gene => {
           // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment,@typescript-eslint/no-unsafe-member-access
           const value = gene[leaf.id];
-          if (value) {
+          if (value !== null && value !== undefined) {
             // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
             gene[leaf.id] = formatValue(leaf.format, value);
           }

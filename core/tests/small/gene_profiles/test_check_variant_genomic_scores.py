@@ -62,13 +62,25 @@ def test_missing_score_returns_false(sample_family: Family) -> None:
         v, _statistic({"name": "score_one"}))
 
 
-def test_zero_score_value_is_dropped_as_missing(
-    sample_family: Family,
+def test_none_score_returns_false(sample_family: Family) -> None:
+    v = _variant(sample_family, {"score_one": None})
+
+    assert not _check_variant_genomic_scores(
+        v, _statistic({"name": "score_one"}))
+
+
+@pytest.mark.parametrize("bounds", [
+    {"max": 1.0},
+    {"min": 0.0},
+    {},
+])
+def test_zero_score_value_counts_when_in_range(
+    sample_family: Family, bounds: dict[str, float],
 ) -> None:
     v = _variant(sample_family, {"score_one": 0.0})
 
-    assert not _check_variant_genomic_scores(
-        v, _statistic({"name": "score_one", "max": 1.0}))
+    assert _check_variant_genomic_scores(
+        v, _statistic({"name": "score_one", **bounds}))
 
 
 def test_score_without_bounds_needs_only_a_value(

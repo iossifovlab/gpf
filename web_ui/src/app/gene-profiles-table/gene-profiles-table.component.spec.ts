@@ -1,5 +1,5 @@
 import { GeneProfilesTableComponent } from './gene-profiles-table.component';
-import { GeneProfilesTableConfig } from './gene-profiles-table';
+import { GeneProfilesColumn, GeneProfilesTableConfig } from './gene-profiles-table';
 import { plainToClass } from 'class-transformer';
 import { Observable, of } from 'rxjs';
 import { cloneDeep } from 'lodash';
@@ -365,6 +365,19 @@ describe('GeneProfilesTableComponent', () => {
     component.updateGenes();
     expect(component.pageIndex).toBe(1);
     expect(component.genes).toStrictEqual(genesMock);
+  });
+
+  it.each([
+    { description: 'format a score of zero', score: 0, expected: '0.000' },
+    { description: 'keep a missing score empty', score: null, expected: null },
+  ])('should $description', ({ score, expected }) => {
+    component.leaves = plainToClass(GeneProfilesColumn, [{ ...column1, format: '%.3f' }]);
+    component.genes = [];
+    jest.spyOn(geneProfilesTableServiceMock, 'getGenes').mockReturnValueOnce(of([{ column1: score }]));
+
+    component.updateGenes();
+
+    expect(component.genes).toStrictEqual([{ column1: expected }]);
   });
 
   it('should reorder header', () => {
