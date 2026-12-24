@@ -1,5 +1,7 @@
 # pylint: disable=W0212,C0116
-"""Regression guard for the ``wgpf run`` dataset-hierarchy build (gpf#925).
+"""Tests of the ``wgpf`` CLI.
+
+Regression guard for the ``wgpf run`` dataset-hierarchy build (gpf#925).
 
 ``wgpf run`` keeps ``sys.argv == ["wgpf", "run", ...]`` and invokes
 ``runserver`` only as a Django sub-command argv, so the ``WDAEConfig.ready``
@@ -11,6 +13,8 @@ against an empty hierarchy and denies every user.
 import pathlib
 from typing import Any
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 from gpf_web import wgpf
 
@@ -37,3 +41,14 @@ def test_run_run_command_builds_hierarchy_before_serving(
 
     ensure_mock.assert_called_once_with(instance)
     runserver_mock.assert_called_once()
+
+
+def test_help_describes_version_option(
+    capsys: pytest.CaptureFixture,
+) -> None:
+    with pytest.raises(SystemExit) as exc_info:
+        wgpf.cli(["wgpf", "--help"])
+
+    assert exc_info.value.code == 0
+    out, _err = capsys.readouterr()
+    assert "Prints GPF version and exits." in " ".join(out.split())

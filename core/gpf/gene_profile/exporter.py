@@ -22,7 +22,7 @@ def cli_export(
     parser = argparse.ArgumentParser(description=desc)
     parser.add_argument(
         "--version", action="store_true", default=False,
-        help="Prints GPF version and exists.")
+        help="Prints GPF version and exits.")
     VerbosityConfiguration.set_arguments(parser)
     parser.add_argument(
         "--gpf", "-G", type=str, default=None,
@@ -44,11 +44,12 @@ def cli_export(
         "working with GPF instance from %s", gpf_instance.dae_dir)
 
     if not gpf_instance.get_gp_configuration():
-        logger.warning("missing GP configuration; no GP to export")
-        sys.exit(0)
+        logger.error("missing GP configuration; no GP to export")
+        sys.exit(1)
 
-    first_page = list(gpf_instance.query_gp_statistics(1))
-    if not first_page:
+    page = 1
+    rows = list(gpf_instance.query_gp_statistics(page))
+    if not rows:
         logger.error("the gene profile DB is empty; no GP to export")
         sys.exit(1)
 
@@ -59,22 +60,21 @@ def cli_export(
         outfile = open(args.output, "wt", encoding="utf8")  # ruff: ignore[open-file-with-context-handler]
 
     try:
-        header = "\t".join(first_page[0].keys())
+        header = "\t".join(rows[0].keys())
         outfile.write(header)
         outfile.write("\n")
 
-        page = 1
-        while True:
-            rows = list(gpf_instance.query_gp_statistics(page))
-            if len(rows) == 0:
-                break
-
+        while rows:
             for row in rows:
-                line = "\t".join(map(str, row.values()))
+                line = "\t".join(
+                    "" if value is None else str(value)
+                    for value in row.values()
+                )
                 outfile.write(line)
                 outfile.write("\n")
             logger.debug("page %s exported", page)
             page += 1
+            rows = list(gpf_instance.query_gp_statistics(page))
     finally:
         if args.output is not None:
             outfile.close()
