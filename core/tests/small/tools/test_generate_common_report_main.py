@@ -42,9 +42,9 @@ class FakeInstance:
         self.phenos = phenos or {}
         self.calls: list[str] = []
 
-    def get_all_genotype_data(self) -> list[Mock]:
-        self.calls.append("get_all_genotype_data")
-        return list(self.genotypes)
+    def get_genotype_data_ids(self) -> list[str]:
+        self.calls.append("get_genotype_data_ids")
+        return [g.study_id for g in self.genotypes]
 
     def get_phenotype_data_ids(self) -> list[str]:
         self.calls.append("get_phenotype_data_ids")
@@ -81,6 +81,12 @@ def p1() -> Mock:
 @pytest.fixture
 def fake(g1: Mock, g2: Mock, p1: Mock) -> FakeInstance:
     return FakeInstance([g1, g2], {"p1": p1})
+
+
+def _run_exit_code(argv: list[str], fake: FakeInstance) -> object:
+    with pytest.raises(SystemExit) as excinfo:
+        _run(argv, fake)
+    return excinfo.value.code
 
 
 def _messages(
@@ -121,7 +127,7 @@ def test_show_studies_builds_no_report(
 def test_show_studies_reads_both_lists_only(fake: FakeInstance) -> None:
     _run(["--show-studies"], fake)
 
-    assert fake.calls == ["get_all_genotype_data", "get_phenotype_data_ids"]
+    assert fake.calls == ["get_genotype_data_ids", "get_phenotype_data_ids"]
 
 
 def test_show_studies_wins_over_studies_and_force(
@@ -239,33 +245,56 @@ def test_studies_builds_only_selected_in_given_order(
     ]
 
 
-def test_space_id_is_not_found(
+def test_spaces_around_studies_items_are_stripped(
+    fake: FakeInstance, g1: Mock, g2: Mock, p1: Mock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger=LOGGER)
+
+    _run(["--studies", "g1 , g2, g1"], fake)
+
+    assert g1.build_and_save.call_args_list == [call(force=False)]
+    assert g2.build_and_save.call_args_list == [call(force=False)]
+    assert p1.build_and_save.call_args_list == []
+    assert _messages(caplog, logging.ERROR) == []
+
+
+def test_spaces_only_studies_is_one_unknown_empty_id(
     fake: FakeInstance, g1: Mock, caplog: pytest.LogCaptureFixture,
 ) -> None:
     caplog.set_level(logging.INFO, logger=LOGGER)
 
-    _run(["--studies", " "], fake)
+    exit_code = _run_exit_code(["--studies", "  "], fake)
 
+    assert exit_code == 1
     assert _messages(caplog, logging.ERROR) == [
-        "study   not found! skipping...",
+        "study  not found! skipping...",
     ]
     assert g1.build_and_save.call_args_list == []
 
 
-def test_repeated_empty_and_unknown_ids(
+def test_repeated_id_is_built_once_and_empty_and_unknown_ids_exit_with_1(
     fake: FakeInstance, g1: Mock, caplog: pytest.LogCaptureFixture,
 ) -> None:
     caplog.set_level(logging.INFO, logger=LOGGER)
 
-    _run(["--studies", "g1,,g1,nope"], fake)
+    exit_code = _run_exit_code(["--studies", "g1,,g1,nope"], fake)
 
-    assert g1.build_and_save.call_args_list == [
-        call(force=False), call(force=False),
-    ]
+    assert exit_code == 1
+    assert g1.build_and_save.call_args_list == [call(force=False)]
     assert _messages(caplog, logging.ERROR) == [
         "study  not found! skipping...",
         "study nope not found! skipping...",
     ]
+
+
+def test_known_id_after_unknown_id_is_built_before_exit_with_1(
+    fake: FakeInstance, g1: Mock,
+) -> None:
+    exit_code = _run_exit_code(["--studies", "nope,g1"], fake)
+
+    assert exit_code == 1
+    assert g1.build_and_save.call_args_list == [call(force=False)]
 
 
 def test_main_returns_none(fake: FakeInstance) -> None:
@@ -276,13 +305,15 @@ def test_main_returns_none(fake: FakeInstance) -> None:
     ) is None
 
 
-def test_unknown_id_on_t4c8_instance_builds_nothing(
+def test_unknown_id_on_t4c8_instance_exits_with_1(
     t4c8_instance: GPFInstance, caplog: pytest.LogCaptureFixture,
 ) -> None:
     caplog.set_level(logging.INFO, logger=LOGGER)
 
-    main(["--studies", "nope"], gpf_instance=t4c8_instance)
+    with pytest.raises(SystemExit) as excinfo:
+        main(["--studies", "nope"], gpf_instance=t4c8_instance)
 
+    assert excinfo.value.code == 1
     assert _messages(caplog, logging.ERROR) == [
         "study nope not found! skipping...",
     ]
@@ -342,25 +373,38 @@ def test_phenotype_study_and_groups_are_built(spec: type) -> None:
     assert pheno.build_and_save.call_args_list == [call(force=False)]
 
 
-def test_id_in_both_lists_is_genotype_built_twice_for_all() -> None:
+@pytest.mark.parametrize("argv", [[], ["--studies", "both"]])
+def test_shared_id_builds_genotype_then_pheno_report(
+    argv: list[str],
+) -> None:
     geno = _genotype("both")
     pheno = Mock(spec=PhenotypeStudy)
-    fake = FakeInstance([geno], {"both": pheno})
+    builds = Mock()
+    builds.attach_mock(geno.build_and_save, "geno")
+    builds.attach_mock(pheno.build_and_save, "pheno")
 
-    _run([], fake)
+    _run(argv, FakeInstance([geno], {"both": pheno}))
 
-    assert geno.build_and_save.call_args_list == [
-        call(force=False), call(force=False),
+    assert builds.mock_calls == [
+        call.geno(force=False), call.pheno(force=False),
     ]
-    assert pheno.build_and_save.call_args_list == []
-    assert "get_phenotype_data:both" not in fake.calls
 
 
-def test_id_in_both_lists_with_studies_is_genotype_built_once() -> None:
-    geno = _genotype("both")
+def test_shared_id_with_remote_genotype_builds_pheno_report_only() -> None:
+    geno = _genotype("both", is_remote=True)
     pheno = Mock(spec=PhenotypeStudy)
 
-    _run(["--studies", "both"], FakeInstance([geno], {"both": pheno}))
+    _run([], FakeInstance([geno], {"both": pheno}))
+
+    assert geno.build_and_save.call_args_list == []
+    assert pheno.build_and_save.call_args_list == [call(force=False)]
+
+
+def test_shared_id_with_other_pheno_data_builds_genotype_report_only() -> None:
+    geno = _genotype("both")
+    pheno = Mock(spec=PhenotypeData)
+
+    _run([], FakeInstance([geno], {"both": pheno}))
 
     assert geno.build_and_save.call_args_list == [call(force=False)]
     assert pheno.build_and_save.call_args_list == []
@@ -404,7 +448,7 @@ def test_show_studies_still_builds_the_instance(
     main(["--show-studies"])
 
     assert build.call_args_list == [call()]
-    assert fake.calls == ["get_all_genotype_data", "get_phenotype_data_ids"]
+    assert fake.calls == ["get_genotype_data_ids", "get_phenotype_data_ids"]
 
 
 def test_bad_flag_exits_with_2_before_instance_build(
