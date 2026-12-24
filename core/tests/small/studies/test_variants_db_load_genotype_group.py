@@ -23,6 +23,7 @@ from gpf.testing.import_helpers import (
     denovo_study,
     setup_dataset,
     setup_dataset_config,
+    update_study_config,
 )
 
 LOGGER_NAME = "gpf.studies.variants_db"
@@ -362,3 +363,22 @@ def test_load_group_prefers_study_cache_over_group_cache(
     assert group is not None
     assert len(group.studies) == 1
     assert group.studies[0] is setup.study_1
+
+
+def test_reload_skips_study_with_unknown_storage_id_and_its_group(
+    setup: LoadSetup, caplog: pytest.LogCaptureFixture,
+) -> None:
+    setup_dataset_config(setup.gpf_instance, "good_group", ["study_1"])
+    setup_dataset_config(
+        setup.gpf_instance, "mixed_group", ["study_1", "study_2"])
+    update_study_config(
+        setup.gpf_instance, "study_2", {"genotype_storage": {"id": "nope"}})
+
+    setup.variants_db.reload()
+
+    assert setup.variants_db.get_all_genotype_study_ids() == ["study_1"]
+    assert setup.variants_db.get_all_genotype_group_ids() == ["good_group"]
+    errors = _messages(caplog, logging.ERROR)
+    assert len(errors) == 2
+    assert errors[0].startswith("unknown genotype storage id: nope;")
+    assert errors[1] == "unable to create genotype data group mixed_group"
