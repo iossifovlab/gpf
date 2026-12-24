@@ -6,7 +6,6 @@ from collections.abc import Iterable
 from copy import deepcopy
 from typing import Any, cast
 
-import numpy as np
 from gain.effect_annotation.effect import EffectTypesMixin
 
 from gpf.person_sets import PersonSet, PersonSetCollection
@@ -210,7 +209,9 @@ class DenovoReportTable:
             for effect_row in effect_rows:
                 effect_row.count_variant(fv)
 
-        empty_indexes = DenovoReportTable._empty_column_indexes(effect_rows)
+        empty_indexes = DenovoReportTable._empty_column_indexes(
+            effect_rows, len(person_sets),
+        )
 
         for index in sorted(empty_indexes, reverse=True):
             person_sets.pop(index)
@@ -229,20 +230,19 @@ class DenovoReportTable:
         })
 
     @staticmethod
-    def _empty_column_indexes(effect_rows: list[EffectRow]) -> list[int]:
-        """Return the indexes of the columns that are empty in every row."""
-        effect_rows_empty_columns = list(
-            map(
-                all,
-                np.array(
-                    [effect_row.get_empty() for effect_row in effect_rows],
-                ).T,
-            ),
-        )
+    def _empty_column_indexes(
+        effect_rows: list[EffectRow],
+        columns_count: int,
+    ) -> list[int]:
+        """Return the indexes of the columns that are empty in every row.
 
+        Without rows, every column is empty.
+        """
+        empty_cells = [effect_row.get_empty() for effect_row in effect_rows]
         return [
-            int(v)
-            for v in np.where(effect_rows_empty_columns)[0]
+            index
+            for index in range(columns_count)
+            if all(row[index] for row in empty_cells)
         ]
 
     @staticmethod
