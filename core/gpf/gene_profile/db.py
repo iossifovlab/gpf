@@ -144,8 +144,17 @@ class GeneProfileDB:
                         f"{dataset_id}_{set_name}_{statistic_id}_rate"
                     ]
                     cells[".".join([dataset_id, set_name, statistic_id])] = \
-                        f"{count} ({round(rate, 2)})" if count else None
+                        self._count_cell(count, rate)
         return cells
+
+    @staticmethod
+    def _count_cell(count: float | None, rate: float | None) -> str | None:
+        """Format a variant count, with its rate when the rate is known."""
+        if not count:
+            return None
+        if rate is None:
+            return str(count)
+        return f"{count} ({round(rate, 2)})"
 
     def gp_from_table_row_single_view(self, row: dict) -> GPStatistic:
         """Create an GPStatistic from single view row."""

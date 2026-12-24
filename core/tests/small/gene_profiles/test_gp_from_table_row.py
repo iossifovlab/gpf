@@ -110,11 +110,15 @@ def test_zero_count_never_reads_the_rate(gpdb: GeneProfileDB) -> None:
     assert result["ds.aut.mis"] is None
 
 
-def test_count_with_none_rate_raises_type_error(
-    gpdb: GeneProfileDB,
+@pytest.mark.parametrize("count, expected", [(3, "3"), (3.0, "3.0")])
+def test_count_with_none_rate_shows_the_count_alone(
+    gpdb: GeneProfileDB, count: float, expected: str,
 ) -> None:
-    with pytest.raises(TypeError, match="__round__"):
-        gpdb.gp_from_table_row(_row(ds_aut_mis=3, ds_aut_mis_rate=None))
+    result = gpdb.gp_from_table_row(
+        _row(ds_aut_mis=count, ds_aut_mis_rate=None),
+    )
+
+    assert result["ds.aut.mis"] == expected
 
 
 def test_count_with_zero_rate(gpdb: GeneProfileDB) -> None:
