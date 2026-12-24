@@ -47,7 +47,17 @@ class DenovoGeneSetsDb:
         return self._gene_set_configs_cache
 
     def update_cache(self, denovo_gene_sets: dict[str, Any]) -> None:
-        """Load a dictionary of denovo gene sets."""
+        """Load a dictionary of denovo gene sets.
+
+        Raise ValueError, before any cache changes, when the legend of a
+        study is None.
+        """
+        for study_id, dgs in denovo_gene_sets.items():
+            # A missing "legend" key is not None: the load below handles it.
+            if dgs.get("legend", {}) is None:
+                raise ValueError(
+                    f"the denovo gene sets legend of {study_id} is None")
+
         for study_id, dgs in denovo_gene_sets.items():
             study = self.gpf_instance.get_genotype_data(study_id)
             assert study is not None, study_id
