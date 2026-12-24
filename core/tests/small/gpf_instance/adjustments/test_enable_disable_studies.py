@@ -257,6 +257,75 @@ def test_default_config_format_is_toml(
         yaml_conf.read_text(encoding="utf8"))
 
 
+@pytest.mark.parametrize("subdir", ["studies", "datasets"])
+def test_failed_dump_keeps_original_config(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch, subdir: str,
+) -> None:
+    _write_instance(tmp_path)
+    conf = _write_toml(
+        tmp_path / subdir / "s1.conf", {"id": "s1", "studies": []})
+    before = conf.read_text(encoding="utf8")
+
+    def fail(*_args: Any, **_kwargs: Any) -> None:
+        raise ValueError("dump failed")
+
+    monkeypatch.setattr("toml.dumps", fail)
+
+    with pytest.raises(ValueError, match="dump failed"):
+        cli(["-i", str(tmp_path), "disable-studies", "s1"])
+
+    assert conf.read_text(encoding="utf8") == before
+
+
+def test_adjusted_config_keeps_file_mode_and_symlink(
+    tmp_path: pathlib.Path,
+) -> None:
+    _write_instance(tmp_path)
+    target = _write_toml(tmp_path / "shared" / "s1.conf", {"id": "s1"})
+    target.chmod(0o664)
+    link = tmp_path / "studies" / "s1.conf"
+    link.parent.mkdir()
+    link.symlink_to(target)
+
+    cli(["-i", str(tmp_path), "disable-studies", "s1"])
+
+    assert link.is_symlink()
+    assert toml.loads(target.read_text(encoding="utf8"))["enabled"] is False
+    assert target.stat().st_mode & 0o777 == 0o664
+
+
+def test_disable_studies_does_not_rewrite_unchanged_toml_dataset(
+    tmp_path: pathlib.Path,
+) -> None:
+    _write_instance(tmp_path)
+    dataset = tmp_path / "datasets" / "ds.conf"
+    dataset.parent.mkdir()
+    content = "# a comment\nid = 'ds'\nstudies = ['s2']\n"
+    dataset.write_text(content, encoding="utf8")
+
+    cli(["-i", str(tmp_path), "disable-studies", "s1"])
+
+    assert dataset.read_text(encoding="utf8") == content
+
+
+def test_disable_studies_keeps_strings_of_adjusted_toml_dataset(
+    tmp_path: pathlib.Path,
+) -> None:
+    _write_instance(tmp_path)
+    dataset = tmp_path / "datasets" / "ds.conf"
+    dataset.parent.mkdir()
+    dataset.write_text(
+        "id = 'ds'\ndescription = 'uses \\x86 build'\n"
+        "studies = ['s1', 's2']\n",
+        encoding="utf8")
+
+    cli(["-i", str(tmp_path), "disable-studies", "s1"])
+
+    assert toml.loads(dataset.read_text(encoding="utf8")) == {
+        "id": "ds", "description": "uses \\x86 build", "studies": ["s2"],
+    }
+
+
 def test_cli_without_instance_exits_with_code_1(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
