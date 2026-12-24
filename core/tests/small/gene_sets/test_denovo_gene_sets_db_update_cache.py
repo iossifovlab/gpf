@@ -278,17 +278,37 @@ def test_update_cache_raises_on_a_value_without_a_legend_key(
         db.update_cache({"t4c8_study_4": value})
 
 
-def test_update_cache_accepts_a_none_legend_that_fails_later(
+def test_update_cache_rejects_a_none_legend(
     db: DenovoGeneSetsDb,
     payload: dict[str, dict[str, Any]],
 ) -> None:
     value = {"cache": payload["t4c8_study_4"]["cache"], "legend": None}
-    db.update_cache({"t4c8_study_4": value})
 
-    with pytest.raises(
-            AttributeError,
-            match="'NoneType' object has no attribute 'items'"):
-        db.get_collection_types_legend("t4c8_study_4")
+    with pytest.raises(ValueError, match=r"\bt4c8_study_4\b"):
+        db.update_cache({"t4c8_study_4": value})
+
+
+@pytest.mark.parametrize("rejected_id", [
+    "t4c8_study_2",
+    pytest.param("t4c8_study_3", id="t4c8_study_3-no-denovo-config"),
+])
+def test_update_cache_keeps_the_caches_when_a_later_legend_is_none(
+    db: DenovoGeneSetsDb,
+    payload: dict[str, dict[str, Any]],
+    rejected_id: str,
+) -> None:
+    db.update_cache({"t4c8_study_1": payload["t4c8_study_1"]})
+    collections = dict(db._gene_set_collections_cache)
+    configs = dict(db._gene_set_configs_cache)
+
+    with pytest.raises(ValueError, match=rf"\b{rejected_id}\b"):
+        db.update_cache({
+            "t4c8_study_4": payload["t4c8_study_4"],
+            rejected_id: {"cache": {}, "legend": None},
+        })
+
+    assert db._gene_set_collections_cache == collections
+    assert db._gene_set_configs_cache == configs
 
 
 def test_update_cache_serves_the_same_gene_set_as_the_instance(
