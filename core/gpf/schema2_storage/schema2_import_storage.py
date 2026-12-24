@@ -401,7 +401,7 @@ class Schema2ImportStorage(ImportStorage):
         """Load meta data from the parquet dataset."""
         parquet_dir = project.get_parquet_dataset_dir()
         if parquet_dir is None:
-            raise ValueError("parquet dataset not stored: {project.study_id}")
+            raise ValueError(f"parquet dataset not stored: {project.study_id}")
         layout = create_schema2_dataset_layout(parquet_dir)
 
         table = pq.read_table(layout.meta)

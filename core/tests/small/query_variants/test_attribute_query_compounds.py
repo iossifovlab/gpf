@@ -1,7 +1,9 @@
 # pylint: disable=W0621,C0114,C0116,W0212,W0613
 import pytest
+from lark.exceptions import VisitError
 
 from gpf.query_variants.attribute_queries import (
+    AttributeQueryNotSupported,
     transform_attribute_query_to_function,
     update_attribute_query_with_compounds,
 )
@@ -33,6 +35,18 @@ def test_compound_zygosity(
 
     bitmask = translator.apply_mask(0, zygosity.value, role)
     assert matcher(role.value, bitmask) == expected
+
+
+def test_compound_without_complementary_type_is_not_supported() -> None:
+    with pytest.raises(VisitError) as exc_info:
+        transform_attribute_query_to_function(Role, "prb~homozygous")
+
+    orig_exc = exc_info.value.orig_exc
+    assert isinstance(orig_exc, AttributeQueryNotSupported)
+    assert str(orig_exc) == (
+        "This transformer cannot handle compounds since it's initialized "
+        "to handle only 1 enum type <enum 'Role'>!"
+    )
 
 
 @pytest.mark.parametrize(

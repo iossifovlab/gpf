@@ -367,7 +367,7 @@ def determine_destination(
 
             if destination_storage_id not in gpf_instance.phenotype_storages:
                 raise ValueError(
-                    f"Phenotype storage {destination_storage_id} not found in"
+                    f"Phenotype storage {destination_storage_id} not found in "
                     "instance!",
                 )
             storage = gpf_instance.phenotype_storages.get_phenotype_storage(
