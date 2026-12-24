@@ -91,12 +91,11 @@ def test_load_meta_missing_meta_file_raises_file_not_found(
         Schema2ImportStorage.load_meta(_project(str(tmp_path)))
 
 
-def test_load_meta_no_parquet_dir_raises_literal_message() -> None:
+def test_load_meta_no_parquet_dir_error_names_the_study() -> None:
     with pytest.raises(ValueError, match="parquet dataset not stored") as err:
         Schema2ImportStorage.load_meta(_project(None))
 
-    assert str(err.value) == (
-        "parquet dataset not stored: {project.study_id}")
+    assert str(err.value) == "parquet dataset not stored: study_1"
 
 
 @pytest.mark.parametrize("processing_config", [

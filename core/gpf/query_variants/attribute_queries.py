@@ -233,7 +233,7 @@ class AttributeQueryTransformerFunction(AttributeQueryTransformer):
         assert len(values) == 2
         if self._bitmask_transformer is None:
             raise AttributeQueryNotSupported(
-                "This transformer cannot handle compounds since it's"
+                "This transformer cannot handle compounds since it's "
                 f"initialized to handle only 1 enum type {self._enum_type}!",
             )
         main_value = values[0].value.lower()
@@ -353,7 +353,7 @@ class AttributeQueryTransformerSQL(AttributeQueryTransformer):
         assert len(values) == 2
         if self._bitmask_transformer is None:
             raise AttributeQueryNotSupported(
-                "This transformer cannot handle compounds since it's"
+                "This transformer cannot handle compounds since it's "
                 f"initialized to handle only 1 enum type {self._enum_type}!",
             )
         if self._complementary_column is None:

@@ -141,7 +141,7 @@ def test_instance_with_named_storage_returns_its_id() -> None:
 def test_instance_with_unknown_storage_id_raises() -> None:
     with pytest.raises(
         ValueError,
-        match=re.escape("Phenotype storage nope not found ininstance!"),
+        match=re.escape("Phenotype storage nope not found in instance!"),
     ):
         determine_destination(
             _instance(), _config(DestinationConfig(storage_id="nope")))
@@ -150,7 +150,7 @@ def test_instance_with_unknown_storage_id_raises() -> None:
 def test_instance_with_empty_storage_id_raises_with_double_space() -> None:
     with pytest.raises(
         ValueError,
-        match=re.escape("Phenotype storage  not found ininstance!"),
+        match=re.escape("Phenotype storage  not found in instance!"),
     ):
         determine_destination(
             _instance(), _config(DestinationConfig(storage_id="")))

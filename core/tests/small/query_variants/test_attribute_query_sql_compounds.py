@@ -142,7 +142,7 @@ def test_compound_without_complementary_type_is_not_supported() -> None:
     orig_exc = exc_info.value.orig_exc
     assert isinstance(orig_exc, AttributeQueryNotSupported)
     assert str(orig_exc) == (
-        "This transformer cannot handle compounds since it'sinitialized "
+        "This transformer cannot handle compounds since it's initialized "
         "to handle only 1 enum type <enum 'Role'>!"
     )
 
