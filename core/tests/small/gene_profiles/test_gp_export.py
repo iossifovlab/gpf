@@ -39,6 +39,25 @@ def two_rows_gp(
     return gp_gpf_instance
 
 
+@pytest.fixture
+def empty_gp(
+    gp_config: Box,
+    gp_gpf_instance: GPFInstance,
+    mocker: MockerFixture,
+    tmp_path: pathlib.Path,
+) -> GPFInstance:
+    gpdb_filename = str(tmp_path / "gpdb")
+    GeneProfileDBWriter(gp_config, gpdb_filename)
+
+    mocker.patch.object(
+        gp_gpf_instance,
+        "_gene_profile_db",
+        GeneProfileDB(gp_config, gpdb_filename),
+    )
+
+    return gp_gpf_instance
+
+
 def test_gp_export_no_output(
         two_rows_gp: GPFInstance,
         capsys: pytest.CaptureFixture) -> None:
@@ -171,17 +190,50 @@ def test_gp_export_without_gp_configuration_warns_and_exits_zero(
     assert not fake.queried_pages
 
 
-def test_gp_export_empty_db_raises_index_error_and_leaves_empty_file(
+def test_gp_export_empty_db_logs_error_and_creates_no_file(
     tmp_path: pathlib.Path,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     fake = FakeGPInstance({"x": 1}, [])
     outfile = tmp_path / "gp_export.tsv"
 
-    with pytest.raises(IndexError):
+    with caplog.at_level(logging.ERROR, logger="gp_exporter"), \
+            pytest.raises(SystemExit) as exc_info:
         cli_export(["-o", str(outfile)], fake)  # type: ignore[arg-type]
 
-    assert outfile.exists()
-    assert outfile.read_text() == ""
+    assert exc_info.value.code == 1
+    assert (
+        "gp_exporter",
+        logging.ERROR,
+        "the gene profile DB is empty; no GP to export",
+    ) in caplog.record_tuples
+    assert not outfile.exists()
+
+
+def test_gp_export_empty_db_keeps_content_of_existing_file(
+    tmp_path: pathlib.Path,
+) -> None:
+    fake = FakeGPInstance({"x": 1}, [])
+    outfile = tmp_path / "gp_export.tsv"
+    outfile.write_text("previous export\n")
+
+    with pytest.raises(SystemExit) as exc_info:
+        cli_export(["-o", str(outfile)], fake)  # type: ignore[arg-type]
+
+    assert exc_info.value.code == 1
+    assert outfile.read_text() == "previous export\n"
+
+
+def test_gp_export_empty_db_writes_nothing_to_stdout(
+    empty_gp: GPFInstance,
+    capsys: pytest.CaptureFixture,
+) -> None:
+    with pytest.raises(SystemExit) as exc_info:
+        cli_export([], empty_gp)
+
+    assert exc_info.value.code == 1
+    out, _err = capsys.readouterr()
+    assert out == ""
 
 
 @pytest.mark.parametrize("output_option", ["-o", "--output"])
