@@ -241,14 +241,14 @@ def test_dict_config_comes_back_as_the_same_dict(
     assert config["annotators"] == [MARKER, {"position_score": "s1"}]
 
 
-def test_dict_conf_file_without_annotators_loses_the_effect_annotator(
+def test_dict_conf_file_without_annotators_gets_the_effect_annotator(
     tmp_path: Path,
 ) -> None:
     instance = _conf_file_instance(tmp_path, "dict.yaml", "preamble: {}\n")
 
     config: Any = instance.get_annotation_pipeline_config()
 
-    assert config == {"preamble": {}}
+    assert config == {"preamble": {}, "annotators": [MARKER]}
     assert instance.effect_calls == 1
 
 
@@ -317,16 +317,16 @@ def test_annotators_mapping_raises_attribute_error(tmp_path: Path) -> None:
         instance.get_annotation_pipeline_config()
 
 
-def test_raw_relative_conf_file_resolves_against_the_current_dir(
+def test_raw_relative_conf_file_resolves_against_the_dae_dir(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     work_dir = tmp_path / "work"
     work_dir.mkdir()
-    (work_dir / "list.yaml").write_text("- position_score: s1\n")
+    (work_dir / "list.yaml").write_text("- position_score: from_work_dir\n")
     dae_dir = tmp_path / "dae"
     dae_dir.mkdir()
-    (dae_dir / "list.yaml").write_text("- position_score: from_dae_dir\n")
+    (dae_dir / "list.yaml").write_text("- position_score: s1\n")
     instance = _raw_instance(
         dae_dir, {"annotation": {"conf_file": "list.yaml"}})
     monkeypatch.chdir(work_dir)
@@ -336,23 +336,36 @@ def test_raw_relative_conf_file_resolves_against_the_current_dir(
     assert config == [MARKER, {"position_score": "s1"}]
 
 
-def test_raw_relative_conf_file_ignores_the_dae_dir(
+@pytest.mark.parametrize("relative_dae_dir", [False, True])
+def test_missing_raw_relative_conf_file_error_names_the_dae_dir_path(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    *,
+    relative_dae_dir: bool,
 ) -> None:
     dae_dir = tmp_path / "dae"
     dae_dir.mkdir()
-    (dae_dir / "list.yaml").write_text("- position_score: s1\n")
-    other_dir = tmp_path / "other"
-    other_dir.mkdir()
+    (tmp_path / "list.yaml").write_text("- position_score: s1\n")
+    monkeypatch.chdir(tmp_path)
     instance = _raw_instance(
-        dae_dir, {"annotation": {"conf_file": "list.yaml"}})
-    monkeypatch.chdir(other_dir)
+        Path("dae") if relative_dae_dir else dae_dir,
+        {"annotation": {"conf_file": "list.yaml"}})
 
     with pytest.raises(ValueError, match="not found") as excinfo:
         instance.get_annotation_pipeline_config()
 
-    assert str(excinfo.value) == "annotation config file not found: list.yaml"
+    assert str(excinfo.value) == (
+        f"annotation config file not found: {dae_dir / 'list.yaml'}")
+
+
+def test_empty_raw_conf_file_raises_value_error(tmp_path: Path) -> None:
+    # An empty path resolves to the instance directory, which exists but
+    # is not a file. An open of it raises IsADirectoryError.
+    instance = _raw_instance(tmp_path, {"annotation": {"conf_file": ""}})
+
+    with pytest.raises(
+            ValueError, match="annotation config file not found"):
+        instance.get_annotation_pipeline_config()
 
 
 @pytest.mark.parametrize("conf_file", [5, None])
